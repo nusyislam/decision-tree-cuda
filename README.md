@@ -1,0 +1,111 @@
+# dtree: Decision Tree Induction in C++17
+
+A from-scratch decision tree classifier (no ML libraries). It supports three attribute selection measures:
+
+| `--metric`  | Measure                    | Categorical split          | Continuous split |
+|-------------|----------------------------|----------------------------|------------------|
+| `gain`      | Information gain (ID3)     | multiway, one branch per value | binary `A <= t` |
+| `gainratio` | Gain ratio (C4.5)          | multiway, one branch per value | binary `A <= t` |
+| `gini`      | Gini index (CART)          | binary subset split            | binary `A <= t` |
+
+## Build and test
+
+```
+make            # builds ./dtree (-O2) and ./dtree_debug (-g, ASan + UBSan)
+make test       # runs tests/test_textbook.sh against both binaries
+```
+
+## Usage
+
+```
+./dtree --train train.csv [--test test.csv] --metric gain|gainratio|gini
+        [--max-depth N] [--min-samples-split N] [--label-col NAME|INDEX]
+        [--categorical col1,col2] [--print-tree] [--show-root-scores]
+        [--predictions out.csv]
+```
+
+- `--label-col`: a column name, or a 0-based index if no column has that name. The default is the last column.
+- `--categorical`: forces the named columns to be categorical.
+- `--print-tree`: prints an indented tree with each branch condition and the class counts `[n=..: cls=count ...]` at every node. Leaves show `=> class`.
+- `--show-root-scores`: prints a table, rounded to 3 decimals, of each attribute's best split and score at the root. It also prints `root_impurity`, `root_score` and `root_best` lines at 6-decimal precision, which the tests parse.
+- `--predictions`: writes `row,actual,predicted` for the test set, or for the training set when no `--test` is given.
+- The program always prints one line of the form:
+  `SUMMARY metric= train_rows= attributes= nodes= leaves= depth= train_acc= test_acc= train_ms= predict_ms= peak_rss_kb=`.
+  `predict_ms` covers predicting the training set plus the test set. `test_acc=NA` when there is no test set. `peak_rss_kb` comes from `getrusage`.
+
+## Design notes
+
+**Data layout.** `Dataset` stores the data column-major in flat arrays, so split finding can later be ported to a GPU:
+- `cont[c*n + r]` (double; NaN means missing)
+- `cat[c*n + r]` (int32 category id)
+- `labels[r]` (int32 class id)
+
+Category and class ids are assigned in sorted name order, so the encoding does not depend on row order. The test set is encoded with the training schema, matching columns by header name. A category or class that does not appear in training is encoded as `-1`.
+
+**Type inference.** A column is continuous if every non-missing value parses fully as a finite number. Otherwise it is categorical. `?` and the empty string count as missing for continuous columns. For categorical columns, `?` is an ordinary category.
+
+**Split search.**
+- *Continuous* attributes: candidate thresholds are the midpoints between adjacent sorted distinct values. The chosen threshold is the one that maximizes the selected metric itself, which matters for gain ratio (see the toy example below). Continuous attributes can be reused further down a path.
+- *Multiway* (gain, gainratio): creates one branch per value present at the node. A categorical attribute is used at most once per path. If SplitInfo is below 1e-12, the split is treated as invalid instead of dividing by it.
+- *Subset* (gini): if the node has k ≤ 12 distinct values present, the search is exhaustive over all 2^(k-1)−1 two-way partitions. Otherwise it tries each value against the rest (one-vs-rest). A categorical attribute may be split again lower down on its remaining values, as in CART.
+- *Missing continuous values* (a provisional policy) are sent to the larger branch, with ties going left. This applies both during evaluation and at prediction time.
+- At a *subset* node, a categorical value that was not present at that node in training goes to the larger branch. At a *multiway* node, such a value falls back to the node's majority class.
+- *Ties*: between attributes, the lowest attribute index wins. Between thresholds or subsets, the first one found wins. For leaf majority, the lowest class id wins. "Better" means `score > best + 1e-12`.
+
+**Stopping rules.** A node becomes a leaf when any of these hold:
+- the node is pure
+- `depth >= --max-depth` (the root has depth 0; the default is unlimited)
+- `n < --min-samples-split` (default 2)
+- no attribute is left that can split the node
+- the best score is ≤ 1e-12, i.e. the best split gives no improvement
+
+**Tree storage.** Nodes are kept in one flat `std::vector<Node>`, and children are referenced by index. The tree is built with an explicit stack rather than recursion.
+
+## Validation: Han, Kamber & Pei, Table 8.1 (`data/examples/buys_computer.csv`)
+
+There are 14 tuples: 9 `yes` and 5 `no`.
+
+| Quantity | Program (6 dp) | Book | Hand calculation |
+|---|---|---|---|
+| Info(D) | 0.940286 | 0.940 | −(9/14)log₂(9/14) − (5/14)log₂(5/14) |
+| Gain(age) | 0.246750 | 0.246 | 0.940286 − [5/14·0.970951·2 + 4/14·0] = 0.940286 − 0.693536 |
+| Gain(income) | 0.029223 | 0.029 | 0.940286 − [4/14·1 + 6/14·0.918296 + 4/14·0.811278] |
+| Gain(student) | 0.151836 | 0.151 | 0.940286 − [7/14·0.591673 + 7/14·0.985228] |
+| Gain(credit_rating) | 0.048127 | 0.048 | 0.940286 − [8/14·0.811278 + 6/14·1] |
+| SplitInfo(income) | 1.556657 | 1.557 | −2·(4/14)log₂(4/14) − (6/14)log₂(6/14) |
+| GainRatio(income) | 0.018773 | 0.019 | 0.029223 / 1.556657 |
+| Gini(D) | 0.459184 | 0.459 | 1 − (9/14)² − (5/14)² |
+| Gini income {low,medium}\|{high} | 0.442857 | 0.443 | 10/14·(1−0.7²−0.3²) + 4/14·0.5 |
+| Gini age {youth,senior}\|{middle_aged} | 0.357143 | 0.357 | 10/14·0.5 + 4/14·0 |
+| Gini student | 0.367347 | 0.367 | 7/14·(12/49) + 7/14·(24/49) |
+| Gini credit_rating | 0.428571 | 0.429 | 8/14·0.375 + 6/14·0.5 |
+
+At 3 decimals, Gain(age) and Gain(student) print as **0.247 and 0.152**, while the book gives **0.246 and 0.151**. The book subtracts values that were already rounded: 0.940 − 0.694 = 0.246 and 0.940 − 0.789 = 0.151. The exact values are 0.24675 and 0.15184. Both differences are under the 0.001 tolerance, so the tests compare the 6-decimal values and pass.
+
+All three metrics put `age` at the root. The gain and gain-ratio trees match the book's Figure 8.5.
+
+## Validation: continuous toy example (`data/examples/threshold_toy.csv`)
+
+There is one continuous attribute x. Sorted by x, the labels are:
+
+```
+x:     1  2  3   4  5   6   7   8
+label: no no yes no yes yes yes yes      (3 no, 5 yes; the file rows are shuffled)
+```
+
+Info(D) = H(3/8) = 0.954434 and Gini(D) = 1 − (3/8)² − (5/8)² = 0.468750.
+
+| t | left (no,yes) | right (no,yes) | Gain | SplitInfo | GainRatio | Gini_A |
+|---|---|---|---|---|---|---|
+| 1.5 | (1,0) | (2,5) | 0.199 | 0.544 | 0.366 | 0.357 |
+| **2.5** | (2,0) | (1,5) | 0.467 | 0.811 | **0.576** | 0.208 |
+| 3.5 | (2,1) | (1,4) | 0.159 | 0.954 | 0.166 | 0.367 |
+| **4.5** | (3,1) | (0,4) | **0.549** | 1.000 | 0.549 | **0.1875** |
+| 5.5 | (3,2) | (0,3) | 0.348 | 0.954 | 0.364 | 0.300 |
+| 6.5 | (3,3) | (0,2) | 0.204 | 0.811 | 0.252 | 0.375 |
+| 7.5 | (3,4) | (0,1) | 0.092 | 0.544 | 0.170 | 0.429 |
+
+Expected root splits:
+- **gain**: x ≤ 4.5, with Gain = 0.954434 − ½·H(1/4) = 0.954434 − 0.405639 = 0.548795
+- **gini**: x ≤ 4.5, with Gini_A = ½·0.375 + ½·0 = 0.1875
+- **gainratio**: x ≤ **2.5**, with GainRatio = 0.466917 / 0.811278 = 0.575533. Gain ratio favors the unbalanced 2/6 split because its SplitInfo is smaller. Quinlan's C4.5 instead picks the threshold by gain and then uses gain ratio only to compare attributes, which would give 4.5 here.

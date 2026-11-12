@@ -1,0 +1,216 @@
+// dtree: decision tree induction for classification (ID3 gain, C4.5 gain ratio, CART Gini).
+#include <sys/resource.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "dataset.h"
+#include "metrics.h"
+#include "tree.h"
+
+namespace {
+
+void usage(std::FILE* f) {
+    std::fprintf(f,
+        "usage: dtree --train train.csv [--test test.csv] --metric gain|gainratio|gini\n"
+        "             [--max-depth N] [--min-samples-split N] [--label-col NAME|INDEX]\n"
+        "             [--categorical col1,col2,...] [--print-tree] [--show-root-scores]\n"
+        "             [--predictions out.csv]\n");
+}
+
+std::vector<std::string> split_commas(const std::string& s) {
+    std::vector<std::string> out;
+    std::stringstream ss(s);
+    std::string item;
+    while (std::getline(ss, item, ','))
+        if (!item.empty()) out.push_back(item);
+    return out;
+}
+
+int parse_int(const char* flag, const char* v) {
+    char* end = nullptr;
+    long x = std::strtol(v, &end, 10);
+    if (*v == '\0' || *end != '\0') throw std::runtime_error(std::string(flag) + ": not an integer: " + v);
+    return static_cast<int>(x);
+}
+
+long peak_rss_kb() {
+    struct rusage ru;
+    if (getrusage(RUSAGE_SELF, &ru) != 0) return -1;
+    return ru.ru_maxrss;  // kilobytes on Linux
+}
+
+double ms_since(std::chrono::steady_clock::time_point t0) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+void show_root_scores(const Dataset& d, const Schema& s, const TreeParams& p) {
+    std::vector<int32_t> rows(d.n_rows);
+    for (size_t r = 0; r < d.n_rows; ++r) rows[r] = static_cast<int32_t>(r);
+    std::vector<int32_t> counts(s.num_classes(), 0);
+    for (int32_t r : rows) ++counts[d.labels[r]];
+    const double parent = impurity(p.metric, counts.data(), s.num_classes(), static_cast<int32_t>(d.n_rows));
+
+    std::vector<SplitCandidate> cands;
+    int best = -1;
+    for (int32_t a = 0; a < static_cast<int32_t>(s.attrs.size()); ++a) {
+        cands.push_back(evaluate_attribute(d, s, rows, a, p, counts));
+        const auto& c = cands.back();
+        if (c.valid && (best < 0 || c.score > cands[best].score + 1e-12)) best = a;
+    }
+
+    const bool gini = p.metric == Metric::Gini;
+    std::printf("Root attribute scores (metric=%s, n=%zu)\n", metric_name(p.metric), d.n_rows);
+    std::printf("  %s = %.3f\n", gini ? "Gini(D)" : "Info(D)", parent);
+    switch (p.metric) {
+        case Metric::Gain:
+            std::printf("  %-16s %-40s %10s %8s\n", "attribute", "split", "Info_A(D)", "Gain");
+            break;
+        case Metric::GainRatio:
+            std::printf("  %-16s %-40s %8s %10s %10s\n", "attribute", "split", "Gain", "SplitInfo", "GainRatio");
+            break;
+        case Metric::Gini:
+            std::printf("  %-16s %-40s %10s %8s\n", "attribute", "best binary split", "Gini_A(D)", "dGini");
+            break;
+    }
+    for (const auto& c : cands) {
+        const std::string& name = s.attrs[c.attr].name;
+        const std::string split = describe_split(s, c);
+        if (!c.valid) {
+            std::printf("  %-16s %-40s %10s\n", name.c_str(), split.c_str(), "n/a");
+            continue;
+        }
+        switch (p.metric) {
+            case Metric::Gain:
+                std::printf("  %-16s %-40s %10.3f %8.3f\n", name.c_str(), split.c_str(), c.child_impurity, c.gain);
+                break;
+            case Metric::GainRatio:
+                std::printf("  %-16s %-40s %8.3f %10.3f %10.3f\n", name.c_str(), split.c_str(), c.gain,
+                            c.split_info, c.score);
+                break;
+            case Metric::Gini:
+                std::printf("  %-16s %-40s %10.3f %8.3f\n", name.c_str(), split.c_str(), c.child_impurity, c.gain);
+                break;
+        }
+    }
+    if (best >= 0)
+        std::printf("  Best: %s  (%s, score=%.3f)\n", s.attrs[best].name.c_str(),
+                    describe_split(s, cands[best]).c_str(), cands[best].score);
+    else
+        std::printf("  Best: none (no valid split at root)\n");
+
+    // Machine-readable, full precision (used by tests/test_textbook.sh).
+    std::printf("root_impurity metric=%s value=%.6f\n", metric_name(p.metric), parent);
+    for (const auto& c : cands) {
+        std::printf("root_score metric=%s attr=%s valid=%d score=%.6f gain=%.6f child_impurity=%.6f "
+                    "split_info=%.6f split=\"%s\"\n",
+                    metric_name(p.metric), s.attrs[c.attr].name.c_str(), c.valid ? 1 : 0, c.score, c.gain,
+                    c.child_impurity, c.split_info, describe_split(s, c).c_str());
+    }
+    std::printf("root_best metric=%s attr=%s\n", metric_name(p.metric),
+                best >= 0 ? s.attrs[best].name.c_str() : "none");
+}
+
+void write_predictions(const std::string& path, const Schema& s, const Dataset& d,
+                       const std::vector<int32_t>& pred) {
+    std::ofstream out(path);
+    if (!out) throw std::runtime_error("cannot write " + path);
+    out << "row,actual,predicted\n";
+    for (size_t r = 0; r < d.n_rows; ++r) {
+        out << r << "," << (d.labels[r] >= 0 ? s.classes[d.labels[r]] : "<unseen>") << ","
+            << s.classes[pred[r]] << "\n";
+    }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::string train_path, test_path, pred_path;
+    LoadOptions lopts;
+    TreeParams params;
+    bool have_metric = false, print_tree = false, root_scores = false;
+
+    try {
+        for (int i = 1; i < argc; ++i) {
+            std::string a = argv[i];
+            auto need = [&](const char* flag) -> const char* {
+                if (i + 1 >= argc) throw std::runtime_error(std::string(flag) + " requires a value");
+                return argv[++i];
+            };
+            if (a == "--train") train_path = need("--train");
+            else if (a == "--test") test_path = need("--test");
+            else if (a == "--metric") {
+                const char* v = need("--metric");
+                if (!parse_metric(v, params.metric))
+                    throw std::runtime_error(std::string("--metric: expected gain|gainratio|gini, got ") + v);
+                have_metric = true;
+            }
+            else if (a == "--max-depth") params.max_depth = parse_int("--max-depth", need("--max-depth"));
+            else if (a == "--min-samples-split")
+                params.min_samples_split = parse_int("--min-samples-split", need("--min-samples-split"));
+            else if (a == "--label-col") lopts.label_col = need("--label-col");
+            else if (a == "--categorical") lopts.force_categorical = split_commas(need("--categorical"));
+            else if (a == "--print-tree") print_tree = true;
+            else if (a == "--show-root-scores") root_scores = true;
+            else if (a == "--predictions") pred_path = need("--predictions");
+            else if (a == "-h" || a == "--help") { usage(stdout); return 0; }
+            else throw std::runtime_error("unknown option: " + a);
+        }
+        if (train_path.empty() || !have_metric) {
+            usage(stderr);
+            return 2;
+        }
+        if (params.max_depth < -1) throw std::runtime_error("--max-depth must be >= 0");
+        if (params.min_samples_split < 2) throw std::runtime_error("--min-samples-split must be >= 2");
+
+        Dataset train;
+        Schema schema = load_training(train_path, lopts, train);
+        Dataset test;
+        const bool have_test = !test_path.empty();
+        if (have_test) test = load_with_schema(test_path, schema);
+
+        if (root_scores) show_root_scores(train, schema, params);
+
+        auto t0 = std::chrono::steady_clock::now();
+        DecisionTree tree;
+        tree.fit(train, schema, params);
+        const double train_ms = ms_since(t0);
+
+        // predict_ms covers predicting the training set plus the test set (if given).
+        t0 = std::chrono::steady_clock::now();
+        std::vector<int32_t> train_pred = tree.predict(train);
+        std::vector<int32_t> test_pred;
+        if (have_test) test_pred = tree.predict(test);
+        const double predict_ms = ms_since(t0);
+
+        if (print_tree) {
+            std::cout << "Decision tree (metric=" << metric_name(params.metric) << ")\n";
+            tree.print(std::cout, schema);
+            std::cout.flush();
+        }
+        if (!pred_path.empty()) {
+            if (have_test) write_predictions(pred_path, schema, test, test_pred);
+            else write_predictions(pred_path, schema, train, train_pred);
+        }
+
+        char test_acc[32] = "NA";
+        if (have_test) std::snprintf(test_acc, sizeof test_acc, "%.6f", accuracy(test_pred, test.labels));
+        std::printf("SUMMARY metric=%s train_rows=%zu attributes=%zu nodes=%zu leaves=%zu depth=%d "
+                    "train_acc=%.6f test_acc=%s train_ms=%.3f predict_ms=%.3f peak_rss_kb=%ld\n",
+                    metric_name(params.metric), train.n_rows, schema.attrs.size(), tree.num_nodes(),
+                    tree.num_leaves(), tree.depth(), accuracy(train_pred, train.labels), test_acc, train_ms,
+                    predict_ms, peak_rss_kb());
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "dtree: error: %s\n", e.what());
+        return 1;
+    }
+    return 0;
+}

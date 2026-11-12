@@ -1,0 +1,6 @@
+/dtree
+/dtree_debug
+*.o
+*.dSYM/
+/out/
+*.tmp
