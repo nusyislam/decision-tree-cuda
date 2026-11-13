@@ -1,0 +1,24 @@
+Root attribute scores (metric=gain, n=14)
+  Info(D) = 0.940
+  attribute        split                                     Info_A(D)     Gain
+  age              multiway {middle_aged,senior,youth}           0.694    0.247
+  income           multiway {high,low,medium}                    0.911    0.029
+  student          multiway {no,yes}                             0.788    0.152
+  credit_rating    multiway {excellent,fair}                     0.892    0.048
+  Best: age  (multiway {middle_aged,senior,youth}, score=0.247)
+root_impurity metric=gain value=0.940286
+root_score metric=gain attr=age valid=1 eligible=1 score=0.246750 gain=0.246750 child_impurity=0.693536 split_info=1.577406 split="multiway {middle_aged,senior,youth}"
+root_score metric=gain attr=income valid=1 eligible=1 score=0.029223 gain=0.029223 child_impurity=0.911063 split_info=1.556657 split="multiway {high,low,medium}"
+root_score metric=gain attr=student valid=1 eligible=1 score=0.151836 gain=0.151836 child_impurity=0.788450 split_info=1.000000 split="multiway {no,yes}"
+root_score metric=gain attr=credit_rating valid=1 eligible=1 score=0.048127 gain=0.048127 child_impurity=0.892159 split_info=0.985228 split="multiway {excellent,fair}"
+root_best metric=gain attr=age
+Decision tree (metric=gain)
+root [n=14: no=5 yes=9]
+|-- age = middle_aged [n=4: no=0 yes=4] => yes
+|-- age = senior [n=5: no=2 yes=3]
+|   |-- credit_rating = excellent [n=2: no=2 yes=0] => no
+|   `-- credit_rating = fair [n=3: no=0 yes=3] => yes
+`-- age = youth [n=5: no=3 yes=2]
+    |-- student = no [n=3: no=3 yes=0] => no
+    `-- student = yes [n=2: no=0 yes=2] => yes
+SUMMARY metric=gain train_rows=14 attributes=4 nodes=8 leaves=5 depth=2 train_acc=1.000000 test_acc=NA load_ms=* train_ms=* predict_ms=* predict_test_ms=* peak_rss_kb=*

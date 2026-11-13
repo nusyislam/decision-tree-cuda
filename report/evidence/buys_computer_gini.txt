@@ -1,0 +1,29 @@
+Root attribute scores (metric=gini, n=14)
+  Gini(D) = 0.459
+  attribute        best binary split                         Gini_A(D)    dGini
+  age              {middle_aged} | {senior,youth}                0.357    0.102
+  income           {high} | {low,medium}                         0.443    0.016
+  student          {no} | {yes}                                  0.367    0.092
+  credit_rating    {excellent} | {fair}                          0.429    0.031
+  Best: age  ({middle_aged} | {senior,youth}, score=0.102)
+root_impurity metric=gini value=0.459184
+root_score metric=gini attr=age valid=1 eligible=1 score=0.102041 gain=0.102041 child_impurity=0.357143 split_info=0.863121 split="{middle_aged} | {senior,youth}"
+root_score metric=gini attr=income valid=1 eligible=1 score=0.016327 gain=0.016327 child_impurity=0.442857 split_info=0.863121 split="{high} | {low,medium}"
+root_score metric=gini attr=student valid=1 eligible=1 score=0.091837 gain=0.091837 child_impurity=0.367347 split_info=1.000000 split="{no} | {yes}"
+root_score metric=gini attr=credit_rating valid=1 eligible=1 score=0.030612 gain=0.030612 child_impurity=0.428571 split_info=0.985228 split="{excellent} | {fair}"
+root_best metric=gini attr=age
+Decision tree (metric=gini)
+root [n=14: no=5 yes=9]
+|-- age in {middle_aged} [n=4: no=0 yes=4] => yes
+`-- age in {senior,youth} [n=10: no=5 yes=5]
+    |-- student in {no} [n=5: no=4 yes=1]
+    |   |-- age in {senior} [n=2: no=1 yes=1]
+    |   |   |-- credit_rating in {excellent} [n=1: no=1 yes=0] => no
+    |   |   `-- credit_rating in {fair} [n=1: no=0 yes=1] => yes
+    |   `-- age in {youth} [n=3: no=3 yes=0] => no
+    `-- student in {yes} [n=5: no=1 yes=4]
+        |-- credit_rating in {excellent} [n=2: no=1 yes=1]
+        |   |-- age in {senior} [n=1: no=1 yes=0] => no
+        |   `-- age in {youth} [n=1: no=0 yes=1] => yes
+        `-- credit_rating in {fair} [n=3: no=0 yes=3] => yes
+SUMMARY metric=gini train_rows=14 attributes=4 nodes=13 leaves=7 depth=4 train_acc=1.000000 test_acc=NA load_ms=* train_ms=* predict_ms=* predict_test_ms=* peak_rss_kb=*

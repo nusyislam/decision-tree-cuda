@@ -1,0 +1,2 @@
+differential: bin=./dtree seed=1 trials=500 comparisons=1500 rows=5-60 failures=0
+  coverage: split_threshold=888, split_multiway=658, split_subset=329, tree_depth>=3=717, single_leaf=180, data_with_?=416, test_unseen_cat=358, duplicate_rows=394, onevsrest_>12_values=11, stopping_params=330

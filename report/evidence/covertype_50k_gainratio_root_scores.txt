@@ -1,0 +1,115 @@
+Root attribute scores (metric=gainratio, n=35000)
+  Info(D) = 1.739
+  average gain over candidate attributes = 0.029 (gain >= average is eligible)
+  attribute        split                                        Gain  SplitInfo  GainRatio  eligible
+  Elevation        Elevation <= 2717.5                         0.298      0.669      0.446       yes
+  Aspect           Aspect <= 281.5                             0.008      0.749      0.011        no
+  Slope            Slope <= 19.5                               0.038      0.755      0.050       yes
+  Horizontal_Distance_To_Hydrology Horizontal_Distance_To_Hydrology <= 482.5    0.015      0.622      0.024        no
+  Vertical_Distance_To_Hydrology Vertical_Distance_To_Hydrology <= 17.5      0.010      0.960      0.010        no
+  Horizontal_Distance_To_Roadways Horizontal_Distance_To_Roadways <= 1528.5    0.083      0.957      0.087       yes
+  Hillshade_9am    Hillshade_9am <= 173.5                      0.021      0.428      0.049        no
+  Hillshade_Noon   Hillshade_Noon <= 194.5                     0.015      0.412      0.037        no
+  Hillshade_3pm    Hillshade_3pm <= 83.5                       0.012      0.346      0.035        no
+  Horizontal_Distance_To_Fire_Points Horizontal_Distance_To_Fire_Points <= 1474    0.064      0.980      0.065       yes
+  Wilderness_Area1 Wilderness_Area1 <= 0.5                     0.095      0.992      0.096       yes
+  Wilderness_Area2 Wilderness_Area2 <= 0.5                     0.020      0.299      0.067        no
+  Wilderness_Area3 Wilderness_Area3 <= 0.5                     0.011      0.989      0.011        no
+  Wilderness_Area4 Wilderness_Area4 <= 0.5                     0.210      0.340      0.619       yes
+  Soil_Type1       Soil_Type1 <= 0.5                           0.018      0.048      0.384        no
+  Soil_Type2       Soil_Type2 <= 0.5                           0.033      0.102      0.327       yes
+  Soil_Type3       Soil_Type3 <= 0.5                           0.020      0.066      0.299        no
+  Soil_Type4       Soil_Type4 <= 0.5                           0.041      0.150      0.271       yes
+  Soil_Type5       Soil_Type5 <= 0.5                           0.011      0.031      0.353        no
+  Soil_Type6       Soil_Type6 <= 0.5                           0.029      0.089      0.323       yes
+  Soil_Type7       Soil_Type7 <= 0.5                           0.000      0.003      0.077        no
+  Soil_Type8       Soil_Type8 <= 0.5                           0.000      0.003      0.040        no
+  Soil_Type9       Soil_Type9 <= 0.5                           0.001      0.018      0.045        no
+  Soil_Type10      Soil_Type10 <= 0.5                          0.093      0.312      0.300       yes
+  Soil_Type11      Soil_Type11 <= 0.5                          0.012      0.154      0.075        no
+  Soil_Type12      Soil_Type12 <= 0.5                          0.035      0.291      0.119       yes
+  Soil_Type13      Soil_Type13 <= 0.5                          0.013      0.189      0.070        no
+  Soil_Type14      Soil_Type14 <= 0.5                          0.004      0.011      0.345        no
+  Soil_Type15      (no threshold)                                  n/a
+  Soil_Type16      Soil_Type16 <= 0.5                          0.001      0.043      0.032        no
+  Soil_Type17      Soil_Type17 <= 0.5                          0.009      0.052      0.166        no
+  Soil_Type18      Soil_Type18 <= 0.5                          0.003      0.035      0.089        no
+  Soil_Type19      Soil_Type19 <= 0.5                          0.002      0.057      0.042        no
+  Soil_Type20      Soil_Type20 <= 0.5                          0.003      0.118      0.023        no
+  Soil_Type21      Soil_Type21 <= 0.5                          0.002      0.016      0.105        no
+  Soil_Type22      Soil_Type22 <= 0.5                          0.036      0.320      0.114       yes
+  Soil_Type23      Soil_Type23 <= 0.5                          0.031      0.471      0.065       yes
+  Soil_Type24      Soil_Type24 <= 0.5                          0.007      0.230      0.032        no
+  Soil_Type25      Soil_Type25 <= 0.5                          0.000      0.010      0.023        no
+  Soil_Type26      Soil_Type26 <= 0.5                          0.003      0.043      0.066        no
+  Soil_Type27      Soil_Type27 <= 0.5                          0.000      0.021      0.019        no
+  Soil_Type28      Soil_Type28 <= 0.5                          0.001      0.018      0.074        no
+  Soil_Type29      Soil_Type29 <= 0.5                          0.042      0.714      0.059       yes
+  Soil_Type30      Soil_Type30 <= 0.5                          0.016      0.297      0.055        no
+  Soil_Type31      Soil_Type31 <= 0.5                          0.007      0.260      0.028        no
+  Soil_Type32      Soil_Type32 <= 0.5                          0.012      0.439      0.028        no
+  Soil_Type33      Soil_Type33 <= 0.5                          0.010      0.396      0.026        no
+  Soil_Type34      Soil_Type34 <= 0.5                          0.001      0.029      0.052        no
+  Soil_Type35      Soil_Type35 <= 0.5                          0.006      0.032      0.190        no
+  Soil_Type36      Soil_Type36 <= 0.5                          0.001      0.003      0.181        no
+  Soil_Type37      Soil_Type37 <= 0.5                          0.003      0.007      0.393        no
+  Soil_Type38      Soil_Type38 <= 0.5                          0.041      0.172      0.238       yes
+  Soil_Type39      Soil_Type39 <= 0.5                          0.043      0.160      0.273       yes
+  Soil_Type40      Soil_Type40 <= 0.5                          0.025      0.112      0.220        no
+  Best: Wilderness_Area4  (Wilderness_Area4 <= 0.5, score=0.619)
+root_impurity metric=gainratio value=1.738653
+root_score metric=gainratio attr=Elevation valid=1 eligible=1 score=0.445719 gain=0.298279 child_impurity=1.440374 split_info=0.669208 split="Elevation <= 2717.5"
+root_score metric=gainratio attr=Aspect valid=1 eligible=0 score=0.010863 gain=0.008137 child_impurity=1.730516 split_info=0.749113 split="Aspect <= 281.5"
+root_score metric=gainratio attr=Slope valid=1 eligible=1 score=0.050474 gain=0.038104 child_impurity=1.700549 split_info=0.754916 split="Slope <= 19.5"
+root_score metric=gainratio attr=Horizontal_Distance_To_Hydrology valid=1 eligible=0 score=0.023628 gain=0.014699 child_impurity=1.723954 split_info=0.622073 split="Horizontal_Distance_To_Hydrology <= 482.5"
+root_score metric=gainratio attr=Vertical_Distance_To_Hydrology valid=1 eligible=0 score=0.009927 gain=0.009526 child_impurity=1.729127 split_info=0.959581 split="Vertical_Distance_To_Hydrology <= 17.5"
+root_score metric=gainratio attr=Horizontal_Distance_To_Roadways valid=1 eligible=1 score=0.087199 gain=0.083434 child_impurity=1.655219 split_info=0.956822 split="Horizontal_Distance_To_Roadways <= 1528.5"
+root_score metric=gainratio attr=Hillshade_9am valid=1 eligible=0 score=0.049218 gain=0.021057 child_impurity=1.717596 split_info=0.427828 split="Hillshade_9am <= 173.5"
+root_score metric=gainratio attr=Hillshade_Noon valid=1 eligible=0 score=0.037479 gain=0.015429 child_impurity=1.723224 split_info=0.411672 split="Hillshade_Noon <= 194.5"
+root_score metric=gainratio attr=Hillshade_3pm valid=1 eligible=0 score=0.035383 gain=0.012234 child_impurity=1.726419 split_info=0.345771 split="Hillshade_3pm <= 83.5"
+root_score metric=gainratio attr=Horizontal_Distance_To_Fire_Points valid=1 eligible=1 score=0.065287 gain=0.064004 child_impurity=1.674649 split_info=0.980347 split="Horizontal_Distance_To_Fire_Points <= 1474"
+root_score metric=gainratio attr=Wilderness_Area1 valid=1 eligible=1 score=0.095785 gain=0.094999 child_impurity=1.643654 split_info=0.991801 split="Wilderness_Area1 <= 0.5"
+root_score metric=gainratio attr=Wilderness_Area2 valid=1 eligible=0 score=0.067282 gain=0.020086 child_impurity=1.718567 split_info=0.298531 split="Wilderness_Area2 <= 0.5"
+root_score metric=gainratio attr=Wilderness_Area3 valid=1 eligible=0 score=0.010698 gain=0.010576 child_impurity=1.728077 split_info=0.988611 split="Wilderness_Area3 <= 0.5"
+root_score metric=gainratio attr=Wilderness_Area4 valid=1 eligible=1 score=0.619196 gain=0.210332 child_impurity=1.528321 split_info=0.339685 split="Wilderness_Area4 <= 0.5"
+root_score metric=gainratio attr=Soil_Type1 valid=1 eligible=0 score=0.384349 gain=0.018372 child_impurity=1.720281 split_info=0.047801 split="Soil_Type1 <= 0.5"
+root_score metric=gainratio attr=Soil_Type2 valid=1 eligible=1 score=0.326756 gain=0.033168 child_impurity=1.705485 split_info=0.101507 split="Soil_Type2 <= 0.5"
+root_score metric=gainratio attr=Soil_Type3 valid=1 eligible=0 score=0.299475 gain=0.019654 child_impurity=1.718999 split_info=0.065627 split="Soil_Type3 <= 0.5"
+root_score metric=gainratio attr=Soil_Type4 valid=1 eligible=1 score=0.271280 gain=0.040782 child_impurity=1.697871 split_info=0.150332 split="Soil_Type4 <= 0.5"
+root_score metric=gainratio attr=Soil_Type5 valid=1 eligible=0 score=0.352960 gain=0.010904 child_impurity=1.727749 split_info=0.030893 split="Soil_Type5 <= 0.5"
+root_score metric=gainratio attr=Soil_Type6 valid=1 eligible=1 score=0.323221 gain=0.028891 child_impurity=1.709762 split_info=0.089385 split="Soil_Type6 <= 0.5"
+root_score metric=gainratio attr=Soil_Type7 valid=1 eligible=0 score=0.076557 gain=0.000237 child_impurity=1.738416 split_info=0.003094 split="Soil_Type7 <= 0.5"
+root_score metric=gainratio attr=Soil_Type8 valid=1 eligible=0 score=0.040272 gain=0.000125 child_impurity=1.738528 split_info=0.003094 split="Soil_Type8 <= 0.5"
+root_score metric=gainratio attr=Soil_Type9 valid=1 eligible=0 score=0.044885 gain=0.000794 child_impurity=1.737859 split_info=0.017696 split="Soil_Type9 <= 0.5"
+root_score metric=gainratio attr=Soil_Type10 valid=1 eligible=1 score=0.299510 gain=0.093429 child_impurity=1.645224 split_info=0.311939 split="Soil_Type10 <= 0.5"
+root_score metric=gainratio attr=Soil_Type11 valid=1 eligible=0 score=0.074963 gain=0.011574 child_impurity=1.727079 split_info=0.154400 split="Soil_Type11 <= 0.5"
+root_score metric=gainratio attr=Soil_Type12 valid=1 eligible=1 score=0.119234 gain=0.034696 child_impurity=1.703957 split_info=0.290991 split="Soil_Type12 <= 0.5"
+root_score metric=gainratio attr=Soil_Type13 valid=1 eligible=0 score=0.070345 gain=0.013300 child_impurity=1.725353 split_info=0.189062 split="Soil_Type13 <= 0.5"
+root_score metric=gainratio attr=Soil_Type14 valid=1 eligible=0 score=0.345136 gain=0.003839 child_impurity=1.734814 split_info=0.011122 split="Soil_Type14 <= 0.5"
+root_score metric=gainratio attr=Soil_Type15 valid=0 eligible=0 score=0.000000 gain=0.000000 child_impurity=0.000000 split_info=0.000000 split="(no threshold)"
+root_score metric=gainratio attr=Soil_Type16 valid=1 eligible=0 score=0.032132 gain=0.001382 child_impurity=1.737271 split_info=0.043000 split="Soil_Type16 <= 0.5"
+root_score metric=gainratio attr=Soil_Type17 valid=1 eligible=0 score=0.165663 gain=0.008626 child_impurity=1.730027 split_info=0.052071 split="Soil_Type17 <= 0.5"
+root_score metric=gainratio attr=Soil_Type18 valid=1 eligible=0 score=0.088964 gain=0.003123 child_impurity=1.735530 split_info=0.035102 split="Soil_Type18 <= 0.5"
+root_score metric=gainratio attr=Soil_Type19 valid=1 eligible=0 score=0.041964 gain=0.002378 child_impurity=1.736275 split_info=0.056675 split="Soil_Type19 <= 0.5"
+root_score metric=gainratio attr=Soil_Type20 valid=1 eligible=0 score=0.022823 gain=0.002693 child_impurity=1.735960 split_info=0.118010 split="Soil_Type20 <= 0.5"
+root_score metric=gainratio attr=Soil_Type21 valid=1 eligible=0 score=0.104705 gain=0.001686 child_impurity=1.736967 split_info=0.016100 split="Soil_Type21 <= 0.5"
+root_score metric=gainratio attr=Soil_Type22 valid=1 eligible=1 score=0.113759 gain=0.036432 child_impurity=1.702221 split_info=0.320258 split="Soil_Type22 <= 0.5"
+root_score metric=gainratio attr=Soil_Type23 valid=1 eligible=1 score=0.064939 gain=0.030562 child_impurity=1.708091 split_info=0.470624 split="Soil_Type23 <= 0.5"
+root_score metric=gainratio attr=Soil_Type24 valid=1 eligible=0 score=0.032482 gain=0.007457 child_impurity=1.731196 split_info=0.229572 split="Soil_Type24 <= 0.5"
+root_score metric=gainratio attr=Soil_Type25 valid=1 eligible=0 score=0.022835 gain=0.000234 child_impurity=1.738419 split_info=0.010259 split="Soil_Type25 <= 0.5"
+root_score metric=gainratio attr=Soil_Type26 valid=1 eligible=0 score=0.065985 gain=0.002837 child_impurity=1.735816 split_info=0.043000 split="Soil_Type26 <= 0.5"
+root_score metric=gainratio attr=Soil_Type27 valid=1 eligible=0 score=0.019273 gain=0.000406 child_impurity=1.738247 split_info=0.021070 split="Soil_Type27 <= 0.5"
+root_score metric=gainratio attr=Soil_Type28 valid=1 eligible=0 score=0.074450 gain=0.001317 child_impurity=1.737336 split_info=0.017696 split="Soil_Type28 <= 0.5"
+root_score metric=gainratio attr=Soil_Type29 valid=1 eligible=1 score=0.058711 gain=0.041911 child_impurity=1.696742 split_info=0.713856 split="Soil_Type29 <= 0.5"
+root_score metric=gainratio attr=Soil_Type30 valid=1 eligible=0 score=0.055180 gain=0.016394 child_impurity=1.722259 split_info=0.297102 split="Soil_Type30 <= 0.5"
+root_score metric=gainratio attr=Soil_Type31 valid=1 eligible=0 score=0.028415 gain=0.007397 child_impurity=1.731256 split_info=0.260341 split="Soil_Type31 <= 0.5"
+root_score metric=gainratio attr=Soil_Type32 valid=1 eligible=0 score=0.027536 gain=0.012094 child_impurity=1.726559 split_info=0.439229 split="Soil_Type32 <= 0.5"
+root_score metric=gainratio attr=Soil_Type33 valid=1 eligible=0 score=0.026261 gain=0.010410 child_impurity=1.728243 split_info=0.396415 split="Soil_Type33 <= 0.5"
+root_score metric=gainratio attr=Soil_Type34 valid=1 eligible=0 score=0.051621 gain=0.001496 child_impurity=1.737157 split_info=0.028985 split="Soil_Type34 <= 0.5"
+root_score metric=gainratio attr=Soil_Type35 valid=1 eligible=0 score=0.190279 gain=0.006103 child_impurity=1.732550 split_info=0.032074 split="Soil_Type35 <= 0.5"
+root_score metric=gainratio attr=Soil_Type36 valid=1 eligible=0 score=0.181023 gain=0.000560 child_impurity=1.738093 split_info=0.003094 split="Soil_Type36 <= 0.5"
+root_score metric=gainratio attr=Soil_Type37 valid=1 eligible=0 score=0.393375 gain=0.002624 child_impurity=1.736029 split_info=0.006671 split="Soil_Type37 <= 0.5"
+root_score metric=gainratio attr=Soil_Type38 valid=1 eligible=1 score=0.238199 gain=0.040964 child_impurity=1.697689 split_info=0.171972 split="Soil_Type38 <= 0.5"
+root_score metric=gainratio attr=Soil_Type39 valid=1 eligible=1 score=0.272584 gain=0.043480 child_impurity=1.695173 split_info=0.159511 split="Soil_Type39 <= 0.5"
+root_score metric=gainratio attr=Soil_Type40 valid=1 eligible=0 score=0.219609 gain=0.024524 child_impurity=1.714129 split_info=0.111670 split="Soil_Type40 <= 0.5"
+root_best metric=gainratio attr=Wilderness_Area4

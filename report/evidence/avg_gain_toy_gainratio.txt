@@ -1,0 +1,12 @@
+Root attribute scores (metric=gainratio, n=8)
+  Info(D) = 1.000
+  average gain over candidate attributes = 0.656 (gain >= average is eligible)
+  attribute        split                                        Gain  SplitInfo  GainRatio  eligible
+  code             multiway {r1,r2,r3,r4,r5,r6,r7,r8}          1.000      3.000      0.333       yes
+  flag             multiway {b1,b2}                            0.311      0.811      0.384        no
+  Best: code  (multiway {r1,r2,r3,r4,r5,r6,r7,r8}, score=0.333)
+root_impurity metric=gainratio value=1.000000
+root_score metric=gainratio attr=code valid=1 eligible=1 score=0.333333 gain=1.000000 child_impurity=0.000000 split_info=3.000000 split="multiway {r1,r2,r3,r4,r5,r6,r7,r8}"
+root_score metric=gainratio attr=flag valid=1 eligible=0 score=0.383689 gain=0.311278 child_impurity=0.688722 split_info=0.811278 split="multiway {b1,b2}"
+root_best metric=gainratio attr=code
+SUMMARY metric=gainratio train_rows=8 attributes=2 nodes=9 leaves=8 depth=1 train_acc=1.000000 test_acc=NA load_ms=* train_ms=* predict_ms=* predict_test_ms=* peak_rss_kb=*

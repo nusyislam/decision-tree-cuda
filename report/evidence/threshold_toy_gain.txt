@@ -1,0 +1,17 @@
+Root attribute scores (metric=gain, n=8)
+  Info(D) = 0.954
+  attribute        split                                     Info_A(D)     Gain
+  x                x <= 4.5                                      0.406    0.549
+  Best: x  (x <= 4.5, score=0.549)
+root_impurity metric=gain value=0.954434
+root_score metric=gain attr=x valid=1 eligible=1 score=0.548795 gain=0.548795 child_impurity=0.405639 split_info=1.000000 split="x <= 4.5"
+root_best metric=gain attr=x
+Decision tree (metric=gain)
+root [n=8: no=3 yes=5]
+|-- x <= 4.5 [n=4: no=3 yes=1]
+|   |-- x <= 2.5 [n=2: no=2 yes=0] => no
+|   `-- x > 2.5 [n=2: no=1 yes=1]
+|       |-- x <= 3.5 [n=1: no=0 yes=1] => yes
+|       `-- x > 3.5 [n=1: no=1 yes=0] => no
+`-- x > 4.5 [n=4: no=0 yes=4] => yes
+SUMMARY metric=gain train_rows=8 attributes=1 nodes=7 leaves=4 depth=3 train_acc=1.000000 test_acc=NA load_ms=* train_ms=* predict_ms=* predict_test_ms=* peak_rss_kb=*

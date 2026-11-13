@@ -1,0 +1,19 @@
+== test-cuda summary
+  PASS   textbook [default]: == /tmp/tmp.4T6T9hRumE: 39 passed, 0 failed
+  PASS   textbook [all-gpu]: == /tmp/tmp.ZGYi6U6xQm: 39 passed, 0 failed
+  PASS   textbook [all-gpu+min-memory]: == /tmp/tmp.mmvEVuEQBW: 39 passed, 0 failed
+  PASS   edge cases [default]: == edge cases: 9 passed, 0 failed
+  PASS   edge cases [all-gpu]: == edge cases: 9 passed, 0 failed
+  PASS   edge cases [all-gpu+min-memory]: == edge cases: 9 passed, 0 failed
+  PASS   edge cases [dtree --levelwise]: == edge cases: 9 passed, 0 failed
+  PASS   edge cases [dtree_debug --levelwise, ASan/UBSan]: == edge cases: 9 passed, 0 failed
+  PASS   ASan/UBSan dtree_debug --levelwise on examples + datasets: clean
+  PASS   differential [default]: differential: bin=./dtree_cuda seed=1 trials=500 comparisons=1500 rows=5-60 failures=0
+  PASS   differential [all-gpu]: differential: bin=./dtree_cuda --gpu-min-rows 1 seed=1 trials=500 comparisons=1500 rows=5-60 failures=0
+  PASS   differential [all-gpu+min-memory]: differential: bin=./dtree_cuda --gpu-min-rows 1 --gpu-mem-mb min seed=1 trials=500 comparisons=1500 rows=5-60 failures=0
+  PASS   identity [default]: 42/42 configurations byte-identical to ./dtree
+  PASS   identity [all-gpu]: 42/42 configurations byte-identical to ./dtree
+  PASS   identity [all-gpu+min-memory]: 42/42 configurations byte-identical to ./dtree
+  PASS   identity [dtree --levelwise --gpu-min-rows 1]: 42/42 configurations byte-identical to ./dtree
+  SKIP   compute-sanitizer cannot run on this system: Error: Failed to initialize WDDM debugger interface
+test-cuda: ALL PASSED

@@ -1,0 +1,8 @@
+Decision tree (metric=gini)
+root [n=5686: e=2945 p=2741]
+|-- odor in {a,l,n} [n=3033: e=2945 p=88]
+|   |-- spore-print-color in {b,h,k,n,o,u,w,y} [n=2978: e=2945 p=33]
+|   |   |-- stalk-color-below-ring in {e,g,n,o,p,w} [n=2961: e=2945 p=16] ...
+|   |   `-- stalk-color-below-ring in {y} [n=17: e=0 p=17] => p
+|   `-- spore-print-color in {r} [n=55: e=0 p=55] => p
+`-- odor in {c,f,m,p,s,y} [n=2653: e=0 p=2653] => p

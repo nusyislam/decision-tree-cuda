@@ -1,0 +1,21 @@
+Decision tree (metric=gainratio)
+root [n=5686: e=2945 p=2741]
+|-- odor = a [n=269: e=269 p=0] => e
+|-- odor = c [n=136: e=0 p=136] => p
+|-- odor = f [n=1529: e=0 p=1529] => p
+|-- odor = l [n=279: e=279 p=0] => e
+|-- odor = m [n=22: e=0 p=22] => p
+|-- odor = n [n=2485: e=2397 p=88]
+|   |-- spore-print-color = b [n=36: e=36 p=0] => e
+|   |-- spore-print-color = h [n=35: e=35 p=0] => e
+|   |-- spore-print-color = k [n=893: e=893 p=0] => e
+|   |-- spore-print-color = n [n=956: e=956 p=0] => e
+|   |-- spore-print-color = o [n=35: e=35 p=0] => e
+|   |-- spore-print-color = r [n=55: e=0 p=55] => p
+|   |-- spore-print-color = w [n=442: e=409 p=33]
+|   |   |-- gill-size = b [n=376: e=376 p=0] => e
+|   |   `-- gill-size = n [n=66: e=33 p=33] ...
+|   `-- spore-print-color = y [n=33: e=33 p=0] => e
+|-- odor = p [n=172: e=0 p=172] => p
+|-- odor = s [n=389: e=0 p=389] => p
+`-- odor = y [n=405: e=0 p=405] => p
