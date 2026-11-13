@@ -1,0 +1,50 @@
+### metric=gain
+Root attribute scores (metric=gain, n=6)
+  Info(D) = 1.000
+  attribute        split                                     Info_A(D)     Gain
+  weather          multiway {overcast,rain,sunny}                0.333    0.667
+  Best: weather  (multiway {overcast,rain,sunny}, score=0.667)
+root_impurity metric=gain value=1.000000
+root_score metric=gain attr=weather valid=1 eligible=1 score=0.666667 gain=0.666667 child_impurity=0.333333 split_info=1.584963 split="multiway {overcast,rain,sunny}"
+root_best metric=gain attr=weather
+Decision tree (metric=gain)
+root [n=6: no=3 yes=3]
+|-- weather = overcast [n=2: no=0 yes=2] => yes
+|-- weather = rain [n=2: no=1 yes=1] => no
+`-- weather = sunny [n=2: no=2 yes=0] => no
+SUMMARY metric=gain train_rows=6 attributes=1 nodes=4 leaves=3 depth=1 train_acc=0.833333 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+exit=0
+### metric=gainratio
+Root attribute scores (metric=gainratio, n=6)
+  Info(D) = 1.000
+  average gain over candidate attributes = 0.667 (gain >= average is eligible)
+  attribute        split                                        Gain  SplitInfo  GainRatio  eligible
+  weather          multiway {overcast,rain,sunny}              0.667      1.585      0.421       yes
+  Best: weather  (multiway {overcast,rain,sunny}, score=0.421)
+root_impurity metric=gainratio value=1.000000
+root_score metric=gainratio attr=weather valid=1 eligible=1 score=0.420620 gain=0.666667 child_impurity=0.333333 split_info=1.584963 split="multiway {overcast,rain,sunny}"
+root_best metric=gainratio attr=weather
+Decision tree (metric=gainratio)
+root [n=6: no=3 yes=3]
+|-- weather = overcast [n=2: no=0 yes=2] => yes
+|-- weather = rain [n=2: no=1 yes=1] => no
+`-- weather = sunny [n=2: no=2 yes=0] => no
+SUMMARY metric=gainratio train_rows=6 attributes=1 nodes=4 leaves=3 depth=1 train_acc=0.833333 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+exit=0
+### metric=gini
+Root attribute scores (metric=gini, n=6)
+  Gini(D) = 0.500
+  attribute        best binary split                         Gini_A(D)    dGini
+  weather          {overcast} | {rain,sunny}                     0.250    0.250
+  Best: weather  ({overcast} | {rain,sunny}, score=0.250)
+root_impurity metric=gini value=0.500000
+root_score metric=gini attr=weather valid=1 eligible=1 score=0.250000 gain=0.250000 child_impurity=0.250000 split_info=0.918296 split="{overcast} | {rain,sunny}"
+root_best metric=gini attr=weather
+Decision tree (metric=gini)
+root [n=6: no=3 yes=3]
+|-- weather in {overcast} [n=2: no=0 yes=2] => yes
+`-- weather in {rain,sunny} [n=4: no=3 yes=1]
+    |-- weather in {rain} [n=2: no=1 yes=1] => no
+    `-- weather in {sunny} [n=2: no=2 yes=0] => no
+SUMMARY metric=gini train_rows=6 attributes=1 nodes=5 leaves=3 depth=2 train_acc=0.833333 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+exit=0

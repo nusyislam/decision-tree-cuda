@@ -1,0 +1,9 @@
+### metric=gain
+dtree: error: no data rows in train.csv
+exit=1
+### metric=gainratio
+dtree: error: no data rows in train.csv
+exit=1
+### metric=gini
+dtree: error: no data rows in train.csv
+exit=1

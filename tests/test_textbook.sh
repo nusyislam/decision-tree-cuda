@@ -8,6 +8,7 @@ BIN=${1:-./dtree}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BC="$ROOT/data/examples/buys_computer.csv"
 TOY="$ROOT/data/examples/threshold_toy.csv"
+AVG="$ROOT/data/examples/avg_gain_toy.csv"
 TOL=0.001
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -104,15 +105,28 @@ check "gain: Gain(x<=4.5)" "$(field "$F" x gain)" 0.549
 
 run toy_gr --train "$TOY" --metric gainratio --show-root-scores
 F="$TMP/toy_gr.out"
-check "gainratio: threshold" "$(grep 'attr=x ' "$F" | sed -n 's/.*split="x <= \(.*\)"/\1/p')" 2.5
-check "gainratio: SplitInfo(x<=2.5)" "$(field "$F" x split_info)" 0.811
-check "gainratio: GainRatio(x<=2.5)" "$(field "$F" x score)" 0.576
+# C4.5: threshold chosen by gain (4.5), ratio computed there. (Maximizing the ratio
+# itself would pick 2.5 with GainRatio 0.576; see README.)
+check "gainratio: threshold" "$(grep 'attr=x ' "$F" | sed -n 's/.*split="x <= \(.*\)"/\1/p')" 4.5
+check "gainratio: SplitInfo(x<=4.5)" "$(field "$F" x split_info)" 1.000
+check "gainratio: GainRatio(x<=4.5)" "$(field "$F" x score)" 0.549
 
 run toy_gini --train "$TOY" --metric gini --show-root-scores
 F="$TMP/toy_gini.out"
 check "gini: Gini(D)" "$(root_imp "$F")" 0.469
 check "gini: threshold" "$(grep 'attr=x ' "$F" | sed -n 's/.*split="x <= \(.*\)"/\1/p')" 4.5
 check "gini: Gini_A(x<=4.5)" "$(field "$F" x child_impurity)" 0.1875
+
+# ---------------- average-gain constraint (hand-computed, see README) ----------------
+echo "-- avg_gain_toy (gain ratio average-gain constraint)"
+run avg --train "$AVG" --metric gainratio --show-root-scores
+F="$TMP/avg.out"
+check "Gain(code)" "$(field "$F" code gain)" 1.000
+check "GainRatio(code)" "$(field "$F" code score)" 0.333
+check "Gain(flag)" "$(field "$F" flag gain)" 0.311
+check "GainRatio(flag)" "$(field "$F" flag score)" 0.384
+check_str "flag ineligible (gain < average 0.656)" "$(field "$F" flag eligible)" 0
+check_str "root attribute (code, despite lower ratio)" "$(root_best "$F")" code
 
 # ---------------- behaviour checks ----------------
 echo "-- behaviour"

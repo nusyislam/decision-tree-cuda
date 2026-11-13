@@ -60,12 +60,10 @@ void show_root_scores(const Dataset& d, const Schema& s, const TreeParams& p) {
     const double parent = impurity(p.metric, counts.data(), s.num_classes(), static_cast<int32_t>(d.n_rows));
 
     std::vector<SplitCandidate> cands;
-    int best = -1;
-    for (int32_t a = 0; a < static_cast<int32_t>(s.attrs.size()); ++a) {
+    for (int32_t a = 0; a < static_cast<int32_t>(s.attrs.size()); ++a)
         cands.push_back(evaluate_attribute(d, s, rows, a, p, counts));
-        const auto& c = cands.back();
-        if (c.valid && (best < 0 || c.score > cands[best].score + 1e-12)) best = a;
-    }
+    double avg_gain = 0.0;
+    const int best = select_best(cands, p.metric, &avg_gain);
 
     const bool gini = p.metric == Metric::Gini;
     std::printf("Root attribute scores (metric=%s, n=%zu)\n", metric_name(p.metric), d.n_rows);
@@ -75,7 +73,9 @@ void show_root_scores(const Dataset& d, const Schema& s, const TreeParams& p) {
             std::printf("  %-16s %-40s %10s %8s\n", "attribute", "split", "Info_A(D)", "Gain");
             break;
         case Metric::GainRatio:
-            std::printf("  %-16s %-40s %8s %10s %10s\n", "attribute", "split", "Gain", "SplitInfo", "GainRatio");
+            std::printf("  average gain over candidate attributes = %.3f (gain >= average is eligible)\n", avg_gain);
+            std::printf("  %-16s %-40s %8s %10s %10s %9s\n", "attribute", "split", "Gain", "SplitInfo", "GainRatio",
+                        "eligible");
             break;
         case Metric::Gini:
             std::printf("  %-16s %-40s %10s %8s\n", "attribute", "best binary split", "Gini_A(D)", "dGini");
@@ -93,8 +93,8 @@ void show_root_scores(const Dataset& d, const Schema& s, const TreeParams& p) {
                 std::printf("  %-16s %-40s %10.3f %8.3f\n", name.c_str(), split.c_str(), c.child_impurity, c.gain);
                 break;
             case Metric::GainRatio:
-                std::printf("  %-16s %-40s %8.3f %10.3f %10.3f\n", name.c_str(), split.c_str(), c.gain,
-                            c.split_info, c.score);
+                std::printf("  %-16s %-40s %8.3f %10.3f %10.3f %9s\n", name.c_str(), split.c_str(), c.gain,
+                            c.split_info, c.score, c.eligible ? "yes" : "no");
                 break;
             case Metric::Gini:
                 std::printf("  %-16s %-40s %10.3f %8.3f\n", name.c_str(), split.c_str(), c.child_impurity, c.gain);
@@ -102,17 +102,18 @@ void show_root_scores(const Dataset& d, const Schema& s, const TreeParams& p) {
         }
     }
     if (best >= 0)
-        std::printf("  Best: %s  (%s, score=%.3f)\n", s.attrs[best].name.c_str(),
-                    describe_split(s, cands[best]).c_str(), cands[best].score);
+        std::printf("  Best: %s  (%s, score=%.3f)%s\n", s.attrs[best].name.c_str(),
+                    describe_split(s, cands[best]).c_str(), cands[best].score,
+                    cands[best].score <= 1e-12 ? "  -- no improvement, root stays a leaf" : "");
     else
         std::printf("  Best: none (no valid split at root)\n");
 
     // Machine-readable, full precision (used by tests/test_textbook.sh).
     std::printf("root_impurity metric=%s value=%.6f\n", metric_name(p.metric), parent);
     for (const auto& c : cands) {
-        std::printf("root_score metric=%s attr=%s valid=%d score=%.6f gain=%.6f child_impurity=%.6f "
+        std::printf("root_score metric=%s attr=%s valid=%d eligible=%d score=%.6f gain=%.6f child_impurity=%.6f "
                     "split_info=%.6f split=\"%s\"\n",
-                    metric_name(p.metric), s.attrs[c.attr].name.c_str(), c.valid ? 1 : 0, c.score, c.gain,
+                    metric_name(p.metric), s.attrs[c.attr].name.c_str(), c.valid ? 1 : 0, c.eligible ? 1 : 0, c.score, c.gain,
                     c.child_impurity, c.split_info, describe_split(s, c).c_str());
     }
     std::printf("root_best metric=%s attr=%s\n", metric_name(p.metric),

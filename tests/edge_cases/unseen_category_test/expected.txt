@@ -1,0 +1,80 @@
+### metric=gain
+Root attribute scores (metric=gain, n=6)
+  Info(D) = 1.000
+  attribute        split                                     Info_A(D)     Gain
+  color            multiway {blue,green,red}                     0.333    0.667
+  shape            multiway {round,square}                       0.918    0.082
+  Best: color  (multiway {blue,green,red}, score=0.667)
+root_impurity metric=gain value=1.000000
+root_score metric=gain attr=color valid=1 eligible=1 score=0.666667 gain=0.666667 child_impurity=0.333333 split_info=1.584963 split="multiway {blue,green,red}"
+root_score metric=gain attr=shape valid=1 eligible=1 score=0.081704 gain=0.081704 child_impurity=0.918296 split_info=1.000000 split="multiway {round,square}"
+root_best metric=gain attr=color
+Decision tree (metric=gain)
+root [n=6: a=3 b=3]
+|-- color = blue [n=2: a=0 b=2] => b
+|-- color = green [n=2: a=1 b=1]
+|   |-- shape = round [n=1: a=1 b=0] => a
+|   `-- shape = square [n=1: a=0 b=1] => b
+`-- color = red [n=2: a=2 b=0] => a
+SUMMARY metric=gain train_rows=6 attributes=2 nodes=6 leaves=4 depth=2 train_acc=1.000000 test_acc=0.750000 train_ms=* predict_ms=* peak_rss_kb=*
+exit=0
+predictions:
+row,actual,predicted
+0,a,a
+1,b,a
+2,b,b
+3,a,a
+### metric=gainratio
+Root attribute scores (metric=gainratio, n=6)
+  Info(D) = 1.000
+  average gain over candidate attributes = 0.374 (gain >= average is eligible)
+  attribute        split                                        Gain  SplitInfo  GainRatio  eligible
+  color            multiway {blue,green,red}                   0.667      1.585      0.421       yes
+  shape            multiway {round,square}                     0.082      1.000      0.082        no
+  Best: color  (multiway {blue,green,red}, score=0.421)
+root_impurity metric=gainratio value=1.000000
+root_score metric=gainratio attr=color valid=1 eligible=1 score=0.420620 gain=0.666667 child_impurity=0.333333 split_info=1.584963 split="multiway {blue,green,red}"
+root_score metric=gainratio attr=shape valid=1 eligible=0 score=0.081704 gain=0.081704 child_impurity=0.918296 split_info=1.000000 split="multiway {round,square}"
+root_best metric=gainratio attr=color
+Decision tree (metric=gainratio)
+root [n=6: a=3 b=3]
+|-- color = blue [n=2: a=0 b=2] => b
+|-- color = green [n=2: a=1 b=1]
+|   |-- shape = round [n=1: a=1 b=0] => a
+|   `-- shape = square [n=1: a=0 b=1] => b
+`-- color = red [n=2: a=2 b=0] => a
+SUMMARY metric=gainratio train_rows=6 attributes=2 nodes=6 leaves=4 depth=2 train_acc=1.000000 test_acc=0.750000 train_ms=* predict_ms=* peak_rss_kb=*
+exit=0
+predictions:
+row,actual,predicted
+0,a,a
+1,b,a
+2,b,b
+3,a,a
+### metric=gini
+Root attribute scores (metric=gini, n=6)
+  Gini(D) = 0.500
+  attribute        best binary split                         Gini_A(D)    dGini
+  color            {blue} | {green,red}                          0.250    0.250
+  shape            {round} | {square}                            0.444    0.056
+  Best: color  ({blue} | {green,red}, score=0.250)
+root_impurity metric=gini value=0.500000
+root_score metric=gini attr=color valid=1 eligible=1 score=0.250000 gain=0.250000 child_impurity=0.250000 split_info=0.918296 split="{blue} | {green,red}"
+root_score metric=gini attr=shape valid=1 eligible=1 score=0.055556 gain=0.055556 child_impurity=0.444444 split_info=1.000000 split="{round} | {square}"
+root_best metric=gini attr=color
+Decision tree (metric=gini)
+root [n=6: a=3 b=3]
+|-- color in {blue} [n=2: a=0 b=2] => b
+`-- color in {green,red} [n=4: a=3 b=1]
+    |-- color in {green} [n=2: a=1 b=1]
+    |   |-- shape in {round} [n=1: a=1 b=0] => a
+    |   `-- shape in {square} [n=1: a=0 b=1] => b
+    `-- color in {red} [n=2: a=2 b=0] => a
+SUMMARY metric=gini train_rows=6 attributes=2 nodes=7 leaves=4 depth=3 train_acc=1.000000 test_acc=0.750000 train_ms=* predict_ms=* peak_rss_kb=*
+exit=0
+predictions:
+row,actual,predicted
+0,a,a
+1,b,a
+2,b,b
+3,a,a

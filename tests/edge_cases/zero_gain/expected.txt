@@ -1,0 +1,46 @@
+### metric=gain
+Root attribute scores (metric=gain, n=4)
+  Info(D) = 1.000
+  attribute        split                                     Info_A(D)     Gain
+  a                multiway {p,q}                                1.000    0.000
+  b                multiway {u,v}                                1.000    0.000
+  Best: a  (multiway {p,q}, score=0.000)  -- no improvement, root stays a leaf
+root_impurity metric=gain value=1.000000
+root_score metric=gain attr=a valid=1 eligible=1 score=0.000000 gain=0.000000 child_impurity=1.000000 split_info=1.000000 split="multiway {p,q}"
+root_score metric=gain attr=b valid=1 eligible=1 score=0.000000 gain=0.000000 child_impurity=1.000000 split_info=1.000000 split="multiway {u,v}"
+root_best metric=gain attr=a
+Decision tree (metric=gain)
+root [n=4: no=2 yes=2] => no
+SUMMARY metric=gain train_rows=4 attributes=2 nodes=1 leaves=1 depth=0 train_acc=0.500000 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+exit=0
+### metric=gainratio
+Root attribute scores (metric=gainratio, n=4)
+  Info(D) = 1.000
+  average gain over candidate attributes = 0.000 (gain >= average is eligible)
+  attribute        split                                        Gain  SplitInfo  GainRatio  eligible
+  a                multiway {p,q}                              0.000      1.000      0.000       yes
+  b                multiway {u,v}                              0.000      1.000      0.000       yes
+  Best: a  (multiway {p,q}, score=0.000)  -- no improvement, root stays a leaf
+root_impurity metric=gainratio value=1.000000
+root_score metric=gainratio attr=a valid=1 eligible=1 score=0.000000 gain=0.000000 child_impurity=1.000000 split_info=1.000000 split="multiway {p,q}"
+root_score metric=gainratio attr=b valid=1 eligible=1 score=0.000000 gain=0.000000 child_impurity=1.000000 split_info=1.000000 split="multiway {u,v}"
+root_best metric=gainratio attr=a
+Decision tree (metric=gainratio)
+root [n=4: no=2 yes=2] => no
+SUMMARY metric=gainratio train_rows=4 attributes=2 nodes=1 leaves=1 depth=0 train_acc=0.500000 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+exit=0
+### metric=gini
+Root attribute scores (metric=gini, n=4)
+  Gini(D) = 0.500
+  attribute        best binary split                         Gini_A(D)    dGini
+  a                {p} | {q}                                     0.500    0.000
+  b                {u} | {v}                                     0.500    0.000
+  Best: a  ({p} | {q}, score=0.000)  -- no improvement, root stays a leaf
+root_impurity metric=gini value=0.500000
+root_score metric=gini attr=a valid=1 eligible=1 score=0.000000 gain=0.000000 child_impurity=0.500000 split_info=1.000000 split="{p} | {q}"
+root_score metric=gini attr=b valid=1 eligible=1 score=0.000000 gain=0.000000 child_impurity=0.500000 split_info=1.000000 split="{u} | {v}"
+root_best metric=gini attr=a
+Decision tree (metric=gini)
+root [n=4: no=2 yes=2] => no
+SUMMARY metric=gini train_rows=4 attributes=2 nodes=1 leaves=1 depth=0 train_acc=0.500000 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+exit=0

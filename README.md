@@ -12,8 +12,11 @@ A from-scratch decision tree classifier (no ML libraries). It supports three att
 
 ```
 make            # builds ./dtree (-O2) and ./dtree_debug (-g, ASan + UBSan)
-make test       # runs tests/test_textbook.sh against both binaries
+make test       # creates .venv (requirements.txt) and runs every suite against both binaries
+make test TRIALS=2000 SEED=7   # a longer differential run
 ```
+
+See [Test suite](#test-suite) for what `make test` runs.
 
 ## Usage
 
@@ -45,11 +48,13 @@ Category and class ids are assigned in sorted name order, so the encoding does n
 **Type inference.** A column is continuous if every non-missing value parses fully as a finite number. Otherwise it is categorical. `?` and the empty string count as missing for continuous columns. For categorical columns, `?` is an ordinary category.
 
 **Split search.**
-- *Continuous* attributes: candidate thresholds are the midpoints between adjacent sorted distinct values. The chosen threshold is the one that maximizes the selected metric itself, which matters for gain ratio (see the toy example below). Continuous attributes can be reused further down a path.
+- *Continuous* attributes: candidate thresholds are the midpoints between adjacent sorted distinct values. The threshold that maximizes information gain (`gain`, `gainratio`) or Gini reduction (`gini`) is chosen. Under `gainratio`, as in C4.5, the ratio is computed only at that threshold and is used only to compare attributes. Continuous attributes can be reused further down a path.
 - *Multiway* (gain, gainratio): creates one branch per value present at the node. A categorical attribute is used at most once per path. If SplitInfo is below 1e-12, the split is treated as invalid instead of dividing by it.
 - *Subset* (gini): if the node has k ≤ 12 distinct values present, the search is exhaustive over all 2^(k-1)−1 two-way partitions. Otherwise it tries each value against the rest (one-vs-rest). A categorical attribute may be split again lower down on its remaining values, as in CART.
 - *Missing continuous values* (a provisional policy) are sent to the larger branch, with ties going left. This applies both during evaluation and at prediction time.
 - At a *subset* node, a categorical value that was not present at that node in training goes to the larger branch. At a *multiway* node, such a value falls back to the node's majority class.
+- *Gain ratio average-gain constraint* (C4.5; Han, Kamber & Pei §8.2.2): an attribute is *eligible* only if its gain is ≥ the mean gain of the candidate attributes at the node. Candidates are the attributes that admit a valid split there. The winner is the eligible attribute with the highest gain ratio. If every gain is 0, the average is 0 and all are eligible, but every ratio is 0, so the node becomes a leaf under the no-improvement rule. `--show-root-scores` prints the average and an `eligible` column.
+- *Subset enumeration order* (this matters for ties): values are sorted by id. The lowest value is always on the left, and mask m = 0 … 2^(k−1)−2 puts the (i+2)-th value on the left when bit i is set. One-vs-rest tries the values in ascending order.
 - *Ties*: between attributes, the lowest attribute index wins. Between thresholds or subsets, the first one found wins. For leaf majority, the lowest class id wins. "Better" means `score > best + 1e-12`.
 
 **Stopping rules.** A node becomes a leaf when any of these hold:
@@ -108,4 +113,24 @@ Info(D) = H(3/8) = 0.954434 and Gini(D) = 1 − (3/8)² − (5/8)² = 0.468750.
 Expected root splits:
 - **gain**: x ≤ 4.5, with Gain = 0.954434 − ½·H(1/4) = 0.954434 − 0.405639 = 0.548795
 - **gini**: x ≤ 4.5, with Gini_A = ½·0.375 + ½·0 = 0.1875
-- **gainratio**: x ≤ **2.5**, with GainRatio = 0.466917 / 0.811278 = 0.575533. Gain ratio favors the unbalanced 2/6 split because its SplitInfo is smaller. Quinlan's C4.5 instead picks the threshold by gain and then uses gain ratio only to compare attributes, which would give 4.5 here.
+- **gainratio**: x ≤ 4.5, chosen by gain as in C4.5. The ratio is computed there: GainRatio = 0.548795 / 1.000000 = 0.548795. If the threshold were chosen by maximizing the ratio itself (the behavior before this change), the root would be x ≤ 2.5 with ratio 0.575533. That unbalanced 2/6 split wins on ratio only because its SplitInfo is smaller. This is the bias C4.5 avoids.
+
+## Validation: average-gain constraint (`data/examples/avg_gain_toy.csv`)
+
+There are 8 rows (4 yes, 4 no), so Info(D) = 1.
+- `code` has a distinct value in every row. Gain = 1, SplitInfo = log₂8 = 3, GainRatio = 0.333333.
+- `flag` = b1 on two `yes` rows and b2 on the other six (2 yes, 4 no). Gain = 1 − (6/8)·H(1/3) = 1 − 0.688722 = 0.311278. SplitInfo = H(1/4) = 0.811278, so GainRatio = 0.383689.
+
+The average gain is (1 + 0.311278)/2 = 0.655639, so `flag` is ineligible. The root is `code` even though `flag` has the higher ratio. Without the constraint, `flag` would win.
+
+## Test suite
+
+`make test` runs each suite below against `./dtree` and `./dtree_debug`, with ASan leak checking on and UBSan set to abort on error.
+
+| Suite | What it checks |
+|---|---|
+| `tests/test_textbook.sh` | Hand-checked numbers for the three examples above (tolerance 0.001), and tree shape. Also: an unseen value falls back to the majority, `--max-depth`, `--min-samples-split`. |
+| `tests/run_edge_cases.sh` | Each case in `tests/edge_cases/*/` is run under all three metrics, and the output is diffed against `expected.txt`. The cases: single row, all rows one class, identical attributes with mixed classes, one attribute, a constant attribute, header only (clean error), a test category unseen in training, a continuous column with all values equal, all-zero gain (XOR). `--update` regenerates the expected files; review the diff before committing. |
+| `tests/differential.py` | Random datasets (5–60 rows, 1–6 attributes, 2–4 classes). They include categorical (2–5 values, occasionally more than 12) and continuous attributes, ties, `?`, constant columns, duplicate and conflicting rows, unseen test categories, and random `--max-depth`/`--min-samples-split`. `./dtree` must match `tests/reference_tree.py` exactly on the tree, the root scores and the held-out predictions. Failures are saved to `tests/failures/`. Options: `--trials`, `--seed`, `--only`. |
+| `tests/reference_tree.py` | An independent pure-Python implementation of the same rules, standard library only. It can also be run as a CLI. |
+| `tests/compare_sklearn.py` | iris, wine, breast_cancer and three `make_classification` sets, with a stratified 70/30 split (seed 42). Compares against `DecisionTreeClassifier` (`gini`↔`gini`, `gain`↔`entropy`). Flags test-accuracy differences over 3 points and checks them against sklearn's own variation across `random_state` 0–9. |

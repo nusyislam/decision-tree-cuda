@@ -1,0 +1,52 @@
+### metric=gain
+Root attribute scores (metric=gain, n=4)
+  Info(D) = 1.000
+  attribute        split                                     Info_A(D)     Gain
+  x                (no threshold)                                  n/a
+  y                y <= 2.5                                      0.000    1.000
+  Best: y  (y <= 2.5, score=1.000)
+root_impurity metric=gain value=1.000000
+root_score metric=gain attr=x valid=0 eligible=0 score=0.000000 gain=0.000000 child_impurity=0.000000 split_info=0.000000 split="(no threshold)"
+root_score metric=gain attr=y valid=1 eligible=1 score=1.000000 gain=1.000000 child_impurity=0.000000 split_info=1.000000 split="y <= 2.5"
+root_best metric=gain attr=y
+Decision tree (metric=gain)
+root [n=4: a=2 b=2]
+|-- y <= 2.5 [n=2: a=2 b=0] => a
+`-- y > 2.5 [n=2: a=0 b=2] => b
+SUMMARY metric=gain train_rows=4 attributes=2 nodes=3 leaves=2 depth=1 train_acc=1.000000 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+exit=0
+### metric=gainratio
+Root attribute scores (metric=gainratio, n=4)
+  Info(D) = 1.000
+  average gain over candidate attributes = 1.000 (gain >= average is eligible)
+  attribute        split                                        Gain  SplitInfo  GainRatio  eligible
+  x                (no threshold)                                  n/a
+  y                y <= 2.5                                    1.000      1.000      1.000       yes
+  Best: y  (y <= 2.5, score=1.000)
+root_impurity metric=gainratio value=1.000000
+root_score metric=gainratio attr=x valid=0 eligible=0 score=0.000000 gain=0.000000 child_impurity=0.000000 split_info=0.000000 split="(no threshold)"
+root_score metric=gainratio attr=y valid=1 eligible=1 score=1.000000 gain=1.000000 child_impurity=0.000000 split_info=1.000000 split="y <= 2.5"
+root_best metric=gainratio attr=y
+Decision tree (metric=gainratio)
+root [n=4: a=2 b=2]
+|-- y <= 2.5 [n=2: a=2 b=0] => a
+`-- y > 2.5 [n=2: a=0 b=2] => b
+SUMMARY metric=gainratio train_rows=4 attributes=2 nodes=3 leaves=2 depth=1 train_acc=1.000000 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+exit=0
+### metric=gini
+Root attribute scores (metric=gini, n=4)
+  Gini(D) = 0.500
+  attribute        best binary split                         Gini_A(D)    dGini
+  x                (no threshold)                                  n/a
+  y                y <= 2.5                                      0.000    0.500
+  Best: y  (y <= 2.5, score=0.500)
+root_impurity metric=gini value=0.500000
+root_score metric=gini attr=x valid=0 eligible=0 score=0.000000 gain=0.000000 child_impurity=0.000000 split_info=0.000000 split="(no threshold)"
+root_score metric=gini attr=y valid=1 eligible=1 score=0.500000 gain=0.500000 child_impurity=0.000000 split_info=1.000000 split="y <= 2.5"
+root_best metric=gini attr=y
+Decision tree (metric=gini)
+root [n=4: a=2 b=2]
+|-- y <= 2.5 [n=2: a=2 b=0] => a
+`-- y > 2.5 [n=2: a=0 b=2] => b
+SUMMARY metric=gini train_rows=4 attributes=2 nodes=3 leaves=2 depth=1 train_acc=1.000000 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+exit=0

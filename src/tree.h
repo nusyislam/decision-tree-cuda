@@ -19,6 +19,7 @@ enum class SplitKind {
 // Best split found for one attribute at one node (also used for --show-root-scores).
 struct SplitCandidate {
     bool valid = false;
+    bool eligible = false;     // set by select_best(): valid and (gainratio) gain >= average gain
     SplitKind kind = SplitKind::None;
     int32_t attr = -1;
     double score = 0;          // value maximized: gain | gain ratio | gini reduction
@@ -62,6 +63,11 @@ struct TreeParams {
 // Evaluate the best split on one attribute over `rows`.
 SplitCandidate evaluate_attribute(const Dataset& d, const Schema& s, const std::vector<int32_t>& rows,
                                   int32_t attr, const TreeParams& p, const std::vector<int32_t>& counts);
+
+// Choose the best candidate (attribute order = vector order). Sets `eligible` on each
+// candidate. Returns the index of the winner or -1. Under gainratio applies the C4.5
+// average-gain constraint; `avg_gain_out` (optional) receives the average gain.
+int select_best(std::vector<SplitCandidate>& cands, Metric m, double* avg_gain_out);
 
 class DecisionTree {
 public:

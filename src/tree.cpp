@@ -62,7 +62,10 @@ SplitCandidate eval_continuous(const Dataset& d, const AttrInfo& a, int32_t attr
         }
         sizes[0] = nl + (miss_left ? n_miss : 0);
         sizes[1] = nr + (miss_left ? 0 : n_miss);
-        PartitionScore ps = score_partition(m, parent_imp, buf.data(), sizes, 2, k, n);
+        // Under gainratio the threshold is chosen by information gain (C4.5); the
+        // ratio is computed afterwards, at the chosen threshold only.
+        PartitionScore ps = score_partition(m == Metric::GainRatio ? Metric::Gain : m, parent_imp,
+                                            buf.data(), sizes, 2, k, n);
         if (!ps.valid) continue;
         if (!best.valid || ps.score > best.score + kEps) {
             double lo = vals[i].first, hi = vals[i + 1].first;
@@ -76,6 +79,10 @@ SplitCandidate eval_continuous(const Dataset& d, const AttrInfo& a, int32_t attr
             best.threshold = t;
             best.default_left = miss_left;
         }
+    }
+    if (best.valid && m == Metric::GainRatio) {
+        if (best.split_info < 1e-12) best.valid = false;  // cannot happen for a 2-way split; guard anyway
+        else best.score = best.gain / best.split_info;
     }
     return best;
 }
@@ -207,6 +214,28 @@ std::string counts_str(const Schema& s, const std::vector<int32_t>& counts, int3
 
 }  // namespace
 
+int select_best(std::vector<SplitCandidate>& cands, Metric m, double* avg_gain_out) {
+    // Gain ratio (C4.5, Han/Kamber/Pei 8.2.2): only attributes whose information gain is at
+    // least the average gain of the candidate attributes are eligible. "Candidates" are the
+    // attributes that admit a valid split at this node. If every gain is 0 the average is 0,
+    // all are eligible, every ratio is 0, and the caller's no-improvement rule makes a leaf.
+    double avg = 0.0;
+    int nvalid = 0;
+    for (const auto& c : cands)
+        if (c.valid) { avg += c.gain; ++nvalid; }
+    if (nvalid > 0) avg /= nvalid;
+    if (avg_gain_out) *avg_gain_out = avg;
+
+    int best = -1;
+    for (size_t i = 0; i < cands.size(); ++i) {
+        SplitCandidate& c = cands[i];
+        c.eligible = c.valid && (m != Metric::GainRatio || c.gain >= avg - kEps);
+        if (!c.eligible) continue;
+        if (best < 0 || c.score > cands[best].score + kEps) best = static_cast<int>(i);  // ties -> lowest attr
+    }
+    return best;
+}
+
 SplitCandidate evaluate_attribute(const Dataset& d, const Schema& s, const std::vector<int32_t>& rows,
                                   int32_t attr, const TreeParams& p, const std::vector<int32_t>& counts) {
     const int k = s.num_classes();
@@ -273,14 +302,15 @@ void DecisionTree::fit(const Dataset& d, const Schema& s, const TreeParams& p) {
         if (p.max_depth >= 0 && nd.depth >= p.max_depth) continue;
         if (nd.n < p.min_samples_split) continue;
 
-        SplitCandidate best;
+        std::vector<SplitCandidate> cands;
         for (int32_t a = 0; a < n_attrs; ++a) {
             if (w.used[a]) continue;
-            SplitCandidate c = evaluate_attribute(d, s, w.rows, a, p, nd.counts);
-            if (!c.valid) continue;
-            if (!best.valid || c.score > best.score + kEps) best = std::move(c);  // ties -> lowest attr index
+            cands.push_back(evaluate_attribute(d, s, w.rows, a, p, nd.counts));
         }
-        if (!best.valid || best.score <= kEps) continue;  // no attributes left / no improvement
+        const int bi = select_best(cands, p.metric, nullptr);
+        if (bi < 0) continue;                         // no attributes left / no valid split
+        SplitCandidate best = std::move(cands[bi]);
+        if (best.score <= kEps) continue;             // no improvement
 
         // Turn the node into an internal node and partition its rows.
         const AttrInfo& a = s.attrs[best.attr];
