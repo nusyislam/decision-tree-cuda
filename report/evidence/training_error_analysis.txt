@@ -1,0 +1,63 @@
+# scripts/training_error_analysis.py: training errors of fully grown trees (70/30 training split, data/processed/<name>.train.csv)
+== connect4 metric=gain (fully grown, 25176 nodes)
+  training rows: 47289; training errors: 19 (train_acc=0.999598)
+  groups of identical attribute vectors with different labels: 0, covering 0 rows; errors they force on any classifier: 0
+  training errors on rows inside such a group: 0 of 19
+  leaves: 15077; impure leaves (more than one class): 9, holding 19 minority-class rows
+  impure leaves re-scored on their own rows: best score <= 1e-12 for 9, no valid split for 0, other 0; leaves whose rows are all identical: 0
+  example impure leaf: a1 = b AND g1 = b AND d3 = b AND d2 = b AND c3 = o AND e2 = o AND e3 = x AND e1 = x AND c5 = b AND f1 = b  counts {'draw': 3, 'loss': 0, 'win': 3}
+    6 attributes have a valid split; best score 0. Attributes that vary inside the leaf and the labels:
+     b1   c1   c2   c4   d1   e4  label
+      b    x    o    x    b    o  win
+      b    o    x    b    x    o  draw
+      b    o    x    o    x    b  win
+      o    x    x    b    o    b  win
+      o    x    o    x    b    b  draw
+      b    x    x    o    o    b  draw
+== connect4 metric=gainratio (fully grown, 22004 nodes)
+  training rows: 47289; training errors: 18 (train_acc=0.999619)
+  groups of identical attribute vectors with different labels: 0, covering 0 rows; errors they force on any classifier: 0
+  training errors on rows inside such a group: 0 of 18
+  leaves: 13067; impure leaves (more than one class): 9, holding 18 minority-class rows
+  impure leaves re-scored on their own rows: best score <= 1e-12 for 9, no valid split for 0, other 0; leaves whose rows are all identical: 0
+  example impure leaf: d3 = b AND d2 = b AND c3 = b AND c2 = b AND d1 = b AND b2 = b AND e2 = o AND g4 = x AND a1 = b AND g2 = o AND c1 = x AND g5 = b  counts {'draw': 2, 'loss': 2, 'win': 0}
+    4 attributes have a valid split; best score 0. Attributes that vary inside the leaf and the labels:
+     b1   f1   g1   g3  label
+      b    x    x    o  loss
+      b    x    o    x  draw
+      x    b    x    o  draw
+      x    b    o    x  loss
+== connect4 metric=gini (fully grown, 22285 nodes)
+  training rows: 47289; training errors: 40 (train_acc=0.999154)
+  groups of identical attribute vectors with different labels: 0, covering 0 rows; errors they force on any classifier: 0
+  training errors on rows inside such a group: 0 of 40
+  leaves: 11143; impure leaves (more than one class): 19, holding 40 minority-class rows
+  impure leaves re-scored on their own rows: best score <= 1e-12 for 19, no valid split for 0, other 0; leaves whose rows are all identical: 0
+  example impure leaf: a1 in {b,o} AND g1 in {b,o} AND d3 in {b,x} AND c3 in {b,x} AND b1 in {x} AND c2 in {b,o} AND d2 in {b,o} AND d1 in {b,x} AND f1 in {x} AND c1 in {o} AND a1 in {b} AND e1 in {b,x} AND g2 in {o} AND d2 in {b} AND b3 in {b,o} AND f2 in {b,x} AND e1 in {b} AND f3 in {b,x} AND g3 in {x} AND b2 in {b,x} AND d1 in {b}  counts {'draw': 2, 'loss': 0, 'win': 2}
+    4 attributes have a valid split; best score 0. Attributes that vary inside the leaf and the labels:
+     b2   c2   f2   g4  label
+      b    o    x    b  draw
+      b    b    x    o  win
+      x    b    b    o  draw
+      x    o    b    b  win
+== adult metric=gain (fully grown, 11137 nodes)
+  training rows: 32561; training errors: 1 (train_acc=0.999969)
+  groups of identical attribute vectors with different labels: 1, covering 2 rows; errors they force on any classifier: 1
+  training errors on rows inside such a group: 1 of 1
+    conflicting group: {'<=50K': 1, '>50K': 1}  attributes: 39,Private,138192,Bachelors,13,Married-civ-spouse,Craft-repair,Husband,White,Male,0,0,40,United-States
+  leaves: 6549; impure leaves (more than one class): 1, holding 1 minority-class rows
+  (tree has threshold splits; per-leaf re-scoring skipped for this dataset)
+== adult metric=gainratio (fully grown, 10623 nodes)
+  training rows: 32561; training errors: 1 (train_acc=0.999969)
+  groups of identical attribute vectors with different labels: 1, covering 2 rows; errors they force on any classifier: 1
+  training errors on rows inside such a group: 1 of 1
+    conflicting group: {'<=50K': 1, '>50K': 1}  attributes: 39,Private,138192,Bachelors,13,Married-civ-spouse,Craft-repair,Husband,White,Male,0,0,40,United-States
+  leaves: 6111; impure leaves (more than one class): 1, holding 1 minority-class rows
+  (tree has threshold splits; per-leaf re-scoring skipped for this dataset)
+== adult metric=gini (fully grown, 9113 nodes)
+  training rows: 32561; training errors: 1 (train_acc=0.999969)
+  groups of identical attribute vectors with different labels: 1, covering 2 rows; errors they force on any classifier: 1
+  training errors on rows inside such a group: 1 of 1
+    conflicting group: {'<=50K': 1, '>50K': 1}  attributes: 39,Private,138192,Bachelors,13,Married-civ-spouse,Craft-repair,Husband,White,Male,0,0,40,United-States
+  leaves: 4557; impure leaves (more than one class): 1, holding 1 minority-class rows
+  (tree has threshold splits; per-leaf re-scoring skipped for this dataset)

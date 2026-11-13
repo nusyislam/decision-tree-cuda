@@ -1,6 +1,9 @@
 # Decision Tree Induction: Project 2 Report
 
-TODO: name, course, instructor, date.
+Nusy Islam  
+ESE 327, Prof. Alex Doboli  
+Stony Brook University  
+November 19, 2026
 
 Every table and numeric claim is followed by an HTML comment naming the file it comes from. `report/evidence/` holds outputs of the committed binaries and scripts that the report quotes. `report/make_evidence.sh` regenerates them.
 
@@ -11,8 +14,8 @@ The task is to implement decision tree induction for classification. It must sup
 What was built:
 
 - **`dtree`.** A from-scratch C++17 implementation with no machine-learning libraries in the C++ code. It reads a CSV file, infers attribute types, grows a tree with any of the three measures, and prints the tree, the root-level scores of every attribute, and a machine-readable summary line with timings and memory use.
-- **A test suite.** It checks the implementation against textbook values, hand-computed examples, nine edge cases, an independently written Python reference on thousands of random datasets, and scikit-learn.
-- **A benchmark pipeline.** It covers five UCI datasets (Mushroom, Chess KR-vs-KP, Connect-4, Adult, Covertype) plus two Covertype subsamples: 5-fold cross-validation, a depth sweep, a scaling study, and a comparison with naive Bayes, k-nearest neighbors and random forests from scikit-learn.
+- **A test suite.** It checks the implementation against textbook values, hand-computed examples, nine edge cases, an independently written Python reference on 500 random datasets (1,500 comparisons), and scikit-learn. <!-- source: tests/edge_cases/ (9 cases); report/evidence/differential_seed1.txt -->
+- **A benchmark pipeline.** It covers five UCI datasets (Mushroom, Chess KR-vs-KP, Connect-4, Adult, Covertype) plus two Covertype subsamples: 5-fold cross-validation, a depth sweep, a scaling study, and a comparison with naive Bayes, k-nearest neighbors and random forests from scikit-learn. <!-- source: results/dataset_stats.csv; results/bench_cv_summary.csv; results/compare_summary.csv -->
 - **`dtree_cuda`, for extra credit.** A GPU build that computes the split-finding histograms on the GPU and produces byte-identical trees and predictions.
 
 ## 2. Algorithm
@@ -45,7 +48,7 @@ Categorical attributes get a multiway split with one branch per value present at
 - SplitInfo_A(D) = −Σ_j |D_j|/|D| log₂(|D_j|/|D|)
 - GainRatio(A) = Gain(A) / SplitInfo_A(D)
 
-A split with SplitInfo below 10⁻¹² is treated as invalid rather than divided by. Following C4.5 and Han, Kamber & Pei Section 8.2.2, an attribute is eligible only if its gain is at least the mean gain of the attributes that have a valid split at the node. The eligible attribute with the highest gain ratio wins. If every gain is zero, all attributes are eligible but every ratio is zero, so the no-improvement rule makes the node a leaf. For continuous attributes the threshold is chosen by information gain, and the ratio is computed only at that threshold. <!-- source: README.md "Design notes"; git log b742ff6 -->
+A split with SplitInfo below 10⁻¹² is treated as invalid rather than divided by. Following C4.5 and Han, Kamber & Pei Section 8.2.2 (p. 341), an attribute is eligible only if its gain is at least the mean gain of the attributes that have a valid split at the node. The eligible attribute with the highest gain ratio wins. If every gain is zero, all attributes are eligible but every ratio is zero, so the no-improvement rule makes the node a leaf. For continuous attributes the threshold is chosen by information gain, and the ratio is computed only at that threshold. <!-- source: README.md "Design notes"; git log b742ff6; rule location in the textbook verified against the textbook by the author (Han, Kamber & Pei, Data Mining: Concepts and Techniques, 3rd ed., 2011, p. 341) -->
 
 ### 2.4 Gini index (CART)
 
@@ -147,7 +150,7 @@ The optimized version:
 - partitions rows in place in a single index array;
 - uses the streaming loader of Section 3.1.
 
-The candidate thresholds, their cumulative class counts and their order are the same as with sorting, so scores and tie-breaking cannot change. The commit before this pass is tagged `v0-baseline` (c402411). For all 42 dataset, measure and depth configurations of the first sanity run, the optimized binary's printed tree, root scores, and test and training predictions are byte-identical to the baseline's. <!-- source: results/baseline_identity.csv; scripts/verify_baseline.py -->
+The candidate thresholds, their cumulative class counts and their order are the same as with sorting, so scores and tie-breaking cannot change. The commit before this pass is tagged `v0-baseline` (c402411). For all 42 dataset, measure and depth configurations of the first sanity run, the optimized binary's printed tree, root scores, and test and training predictions are byte-identical to the baseline's. <!-- source: results/baseline_identity.csv; scripts/verify_baseline.py; `git rev-parse v0-baseline` -->
 
 | dataset | train ms gain (v0 → new) | gain ratio | Gini | peak RSS MB (v0 → new, Gini) |
 |---|---|---|---|---|
@@ -159,7 +162,7 @@ The candidate thresholds, their cumulative class counts and their order are the 
 | covertype_200k | 2363 → 650 | 4358 → 859 | 2785 → 681 | 619.3 → 125.5 |
 | covertype | 7698 → 2102 | 13487 → 2572 | 8913 → 2224 | 1792.5 → 348.8 |
 
-Fully grown trees, 70/30 split, median of 3 runs. Peak RSS was measured externally for both binaries (Section 5.6). <!-- source: results/perf_before_after.csv (max_depth=none; MB = kB/1024) -->
+Fully grown trees, 70/30 split, median of 3 runs. Peak RSS was measured externally for both binaries (Section 5.6). <!-- source: results/perf_before_after.csv (max_depth=none; MB = kB/1024); run count: scripts/verify_baseline.py (--runs, default 3) -->
 
 ![Training speedup and memory reduction of the performance pass](../results/figures/before_after.png)
 <!-- source: results/figures/before_after.png, from results/perf_before_after.csv -->
@@ -171,7 +174,7 @@ Fully grown trees, 70/30 split, median of 3 runs. Peak RSS was measured external
 
 ## 4. Validation
 
-### 4.1 AllElectronics example (Han, Kamber & Pei, 3rd ed., Table 8.1)
+### 4.1 AllElectronics example (Han, Kamber & Pei, 3rd ed., Table 8.1, pp. 338–339)
 
 The 14-tuple `buys_computer` table (9 yes, 5 no) is stored in `data/examples/buys_computer.csv`. Root-level scores printed by `dtree --show-root-scores` (3 decimals):
 
@@ -210,25 +213,32 @@ The 14-tuple `buys_computer` table (9 yes, 5 no) is stored in `data/examples/buy
 
 All three measures choose `age` at the root. <!-- source: report/evidence/buys_computer_*.txt -->
 
-Comparison with the book: the values below are given to 6 decimals with hand calculations. "Book" is the value we were working from for each quantity.
+Comparison with the book: the dtree values are given to 6 decimals with hand calculations. Every "book" value below was verified against the textbook by the author, at the page given.
 
-| quantity | dtree (6 dp) | book | hand calculation |
-|---|---|---|---|
-| Info(D) | 0.940286 | 0.940 | −(9/14)log₂(9/14) − (5/14)log₂(5/14) |
-| Gain(age) | 0.246750 | 0.246 | 0.940286 − 0.693536 |
-| Gain(student) | 0.151836 | 0.151 | 0.940286 − (7/14·0.591673 + 7/14·0.985228) |
-| SplitInfo(income) | 1.556657 | 1.557 | −2·(4/14)log₂(4/14) − (6/14)log₂(6/14) |
-| GainRatio(income) | 0.018773 | 0.019 | 0.029223 / 1.556657 |
-| Gini income {low,medium}\|{high} | 0.442857 | 0.443 | 10/14·(1 − 0.7² − 0.3²) + 4/14·0.5 |
-| Gini age {youth,senior}\|{middle_aged} | 0.357143 | 0.357 | 10/14·0.5 + 4/14·0 |
+| quantity | dtree (6 dp) | book | book page | hand calculation |
+|---|---|---|---|---|
+| Info(D) | 0.940286 | 0.940 | 338–339 (Ex. 8.1) | −(9/14)log₂(9/14) − (5/14)log₂(5/14) |
+| Gain(age) | 0.246750 | 0.246 | 338–339 (Ex. 8.1) | 0.940286 − 0.693536 |
+| Gain(income) | 0.029223 | 0.029 | 338–339 (Ex. 8.1) | 0.940286 − 0.911063 |
+| Gain(student) | 0.151836 | 0.151 | 338–339 (Ex. 8.1) | 0.940286 − (7/14·0.591673 + 7/14·0.985228) |
+| Gain(credit_rating) | 0.048127 | 0.048 | 338–339 (Ex. 8.1) | 0.940286 − 0.892159 |
+| SplitInfo(income) | 1.556657 | 1.557 | 341 (Ex. 8.2) | −2·(4/14)log₂(4/14) − (6/14)log₂(6/14) |
+| GainRatio(income) | 0.018773 | 0.019 | 341 (Ex. 8.2) | 0.029223 / 1.556657 |
+| Gini income {low,medium}\|{high} | 0.442857 | 0.443 | 343 (Ex. 8.3) | 10/14·(1 − 0.7² − 0.3²) + 4/14·0.5 |
+| Gini age {youth,senior}\|{middle_aged} | 0.357143 | 0.357 (see below) | 343 (Ex. 8.3) | 10/14·0.5 + 4/14·0 |
 
-<!-- source: README.md "Validation: Han, Kamber & Pei, Table 8.1" -->
+<!-- source: dtree values: report/evidence/buys_computer_gain.txt, buys_computer_gainratio.txt, buys_computer_gini.txt (root_score lines); book values and pages: verified against the textbook by the author (Han, Kamber & Pei, Data Mining: Concepts and Techniques, 3rd ed., 2011, pp. 338–343) -->
 
-TODO: check every "book" value against your copy of the 3rd edition and cite page numbers. These values came from the project brief, not from a repo file.
+All the book values match dtree when rounded to 3 decimals, with the two exceptions explained next. <!-- source: as above -->
 
-At 3 decimals, our Gain(age) and Gain(student) print as 0.247 and 0.152, where the book has 0.246 and 0.151. The difference comes from the book subtracting rounded intermediate values (0.940 − 0.694 = 0.246 and 0.940 − 0.789 = 0.151); the exact values are 0.24675 and 0.15184. <!-- source: README.md "Validation: Han, Kamber & Pei, Table 8.1" -->
+At 3 decimals, our Gain(age) and Gain(student) print as 0.247 and 0.152, where the book has 0.246 and 0.151. The difference comes from the book subtracting rounded intermediate values (0.940 − 0.694 = 0.246 and 0.940 − 0.789 = 0.151); the exact values are 0.24675 and 0.15184. <!-- source: report/evidence/buys_computer_gain.txt; book values verified against the textbook by the author (Han, Kamber & Pei, Data Mining: Concepts and Techniques, 3rd ed., 2011, pp. 338–339) -->
 
-TODO: Example 8.3 typo. Confirm in your copy that the book prints 0.375 where the Gini index of the split age ∈ {youth, senior} | {middle_aged} is 0.357 (10/14 · 0.5 + 4/14 · 0 = 0.357143), and cite the page. The repo does not record the book's printed value.
+The book has a typo in Example 8.3 (p. 343). It first states that the best split on age, {youth, senior} against {middle_aged}, has Gini index 0.375. Two sentences later it computes the reduction as 0.459 − 0.357 = 0.102, using 0.357. The correct value is 0.357. By hand:
+- {youth, senior} holds 10 tuples, 5 yes and 5 no, so its Gini index is 1 − 0.5² − 0.5² = 0.5;
+- {middle_aged} holds 4 tuples, all yes, so its Gini index is 0;
+- Gini_age(D) = 10/14 · 0.5 + 4/14 · 0 = 0.357143, and ΔGini = 0.459184 − 0.357143 = 0.102041.
+
+dtree prints 0.357 and 0.102 for this split (Gini table above). <!-- source: report/evidence/buys_computer_gini.txt; data/examples/buys_computer.csv; the book's printed 0.375 and 0.459 − 0.357 verified against the textbook by the author (Han, Kamber & Pei, Data Mining: Concepts and Techniques, 3rd ed., 2011, p. 343) -->
 
 Printed trees (`dtree --print-tree`). Each node shows its row count and class counts; leaves show `=> class`.
 
@@ -246,7 +256,7 @@ root [n=14: no=5 yes=9]
 ```
 <!-- source: report/evidence/buys_computer_gain.txt, report/evidence/buys_computer_gainratio.txt -->
 
-TODO: confirm that this tree matches the book's Figure 8.5. The README says it does, but the repo cannot check that.
+Figure 8.5 (p. 339) shows only the root split on age; the full tree is Figure 8.2 (p. 331). Our gain and gain-ratio tree has the same structure as Figure 8.2: age at the root, youth → student, middle_aged → yes, senior → credit_rating. The one difference is the senior leaves. Figure 8.2 labels them fair → no and excellent → yes, but Table 8.1 says the opposite: RIDs 4, 5 and 10 are senior, fair and yes, and RIDs 6 and 14 are senior, excellent and no. Our tree learned senior/fair → yes (3 rows) and senior/excellent → no (2 rows), which agrees with the data. The figure's two leaves are swapped relative to the table. <!-- source: report/evidence/buys_computer_gain.txt; data/examples/buys_computer.csv (RIDs = row numbers 1–14); figures and table verified against the textbook by the author (Han, Kamber & Pei, Data Mining: Concepts and Techniques, 3rd ed., 2011, Figure 8.2 p. 331, Table 8.1 pp. 338–339, Figure 8.5 p. 339) -->
 
 The Gini tree (13 nodes, 7 leaves, depth 4) uses binary splits and splits on `age` again lower down:
 
@@ -325,15 +335,20 @@ A run with 500 trials (1,500 comparisons) found 0 differences. Coverage per run:
 
 <!-- source: report/evidence/differential_seed1.txt -->
 
-TODO: injected-bug (mutation) test. During development, six deliberately wrong versions of the C++ code were each caught by this differential test:
-- majority ties going to the highest class id;
-- missing values always sent left;
-- the average-gain rule removed;
-- the subset limit lowered to 3;
-- unseen multiway values sent to the first child;
-- gain-ratio thresholds chosen by ratio.
+**Injected bugs.** A test that never fails proves little, so `tests/mutation_test.sh` builds six deliberately wrong copies of dtree. Each changes one line of `src/`, and the script runs the same differential test (500 trials, seed 1) against each copy. These are the six mutants used during development, re-applied to the current source.
 
-The commands and failure counts were not committed, so the repo cannot confirm them. Add a script that rebuilds these mutants and records their failure counts, or remove this paragraph.
+| mutant | change | failing comparisons |
+|---|---|---|
+| majority ties | a majority-class tie goes to the highest class id instead of the lowest | 577 / 1,500 |
+| missing-value routing | rows with `?` always go left instead of to the larger branch | 662 / 1,500 |
+| no average-gain rule | gain ratio without C4.5's eligibility rule | 383 / 1,500 |
+| subset limit 3 | Gini's exhaustive subset search stops at 3 values instead of 12 | 284 / 1,500 |
+| unseen-value fallback | an unseen (or missing) value at a multiway node goes to the first branch instead of the node majority | 244 / 1,500 |
+| gain-ratio threshold | continuous thresholds chosen by maximum ratio instead of maximum gain | 235 / 1,500 |
+
+<!-- source: report/evidence/mutation_results.txt (exact source lines changed are listed there); tests/mutation_test.sh -->
+
+The differential test catches every mutant, each in at least 235 comparisons. <!-- source: report/evidence/mutation_results.txt -->
 
 ### 4.6 Agreement with scikit-learn on small continuous datasets
 
@@ -355,19 +370,25 @@ The commands and failure counts were not committed, so the repo cannot confirm t
 
 ### 4.7 Agreement with scikit-learn on the UCI data
 
-On the 70/30 splits of the benchmark datasets, scikit-learn received one-hot encoded categoricals. dtree is never more than 3 points worse in test accuracy; the largest gap is −1.34 points (Connect-4, gain against entropy). On Covertype, where all attributes are numeric and both use binary threshold splits, the node counts nearly match: 44,207 against 44,171 for Gini, and 38,891 against 38,885 for gain against entropy. <!-- source: results/sklearn_crosscheck.csv -->
+On the 70/30 splits of the benchmark datasets, scikit-learn received one-hot encoded categoricals. dtree is never more than 3 points worse in test accuracy; the largest shortfall is 1.34 points (Connect-4, gain against entropy), and the largest gap in dtree's favor is 2.02 points (Connect-4, gain ratio). On Covertype, where all attributes are numeric and both use binary threshold splits, the node counts nearly match: 44,207 against 44,171 for Gini, and 38,891 against 38,885 for gain against entropy. <!-- source: results/sklearn_crosscheck.csv -->
 
 ### 4.8 Sanitizers
 
 `make test` runs every suite against both `./dtree` and `./dtree_debug`. The debug build uses AddressSanitizer and UndefinedBehaviorSanitizer, and any report aborts the run. <!-- source: Makefile; README.md "Test suite" -->
 
-TODO: attach the `make test` summary (run it and save the last lines) if you want the pass result itself cited.
+`make test` passes for both binaries:
+- textbook checks 39 of 39;
+- edge cases 9 of 9;
+- differential test 0 failures in 1,500 comparisons;
+- the scikit-learn comparison runs to completion.
+
+<!-- source: report/evidence/make_test_summary.txt -->
 
 ## 5. Benchmarks
 
 ### 5.1 Datasets
 
-| dataset | rows | attributes (cat/cont) | classes | majority baseline | rows with `?` | max categorical values | size MB |
+| dataset | rows | attributes (cat/cont) | classes | majority baseline | rows with `?` | max categorical values | size MB (10⁶ bytes) |
 |---|---|---|---|---|---|---|---|
 | mushroom | 8,124 | 22 (22/0) | 2 | 51.80% | 2,480 | 12 | 0.37 |
 | chess (kr-vs-kp) | 3,196 | 36 (36/0) | 2 | 52.22% | 0 | 3 | 0.25 |
@@ -436,7 +457,17 @@ root [n=5686: e=2945 p=2741]
 ```
 <!-- source: report/evidence/mushroom_top3_gini.txt (training split of the 70/30 Mushroom split) -->
 
-TODO: add the legend for the odor and spore-print-color codes from `agaricus-lepiota.names`. That file is downloaded by `scripts/download_data.sh` into the git-ignored `data/raw/` and is not in the repo.
+Codes, from the UCI description file:
+- **class:** e = edible, p = poisonous;
+- **odor:** a = almond, c = creosote, f = foul, l = anise, m = musty, n = none, p = pungent, s = spicy, y = fishy;
+- **spore-print-color:** b = buff, h = chocolate, k = black, n = brown, o = orange, r = green, u = purple, w = white, y = yellow;
+- **stalk-color-below-ring:** b = buff, c = cinnamon, e = red, g = gray, n = brown, o = orange, p = pink, w = white, y = yellow;
+- **gill-size** (third level of the gain-ratio tree): b = broad, n = narrow;
+- **habitat** (third level of the gain tree): d = woods, g = grasses, l = leaves, m = meadows, p = paths, u = urban, w = waste.
+
+<!-- source: report/evidence/mushroom_legend.txt (extracted from data/raw/agaricus-lepiota.names by report/make_evidence.sh); levels: report/evidence/mushroom_top3_gain.txt, mushroom_top3_gainratio.txt -->
+
+In words: every mushroom in the training split that smells of creosote, foul, musty, pungent, spicy or fishy is poisonous (2,653 rows). Among those with almond, anise or no odor, a green spore print means poisonous (55 rows). <!-- source: report/evidence/mushroom_top3_gini.txt -->
 
 ### 5.4 Depth sweep and overfitting on Adult
 
@@ -454,14 +485,26 @@ Adult, provided train/test split. <!-- source: results/bench_depth.csv -->
 
 The fully grown Gini tree fits the training data to 99.997% but scores 80.87% on the test set. Limiting depth to 10 shrinks it from 9,113 nodes to 541 and raises test accuracy to 85.87%. Information gain peaks earlier, at depth 3 (84.25%), and then declines steadily. <!-- source: results/bench_depth.csv -->
 
-Fully grown trees do not always reach 100% training accuracy. Connect-4 reaches 99.92–99.96% and Adult 99.997%. <!-- source: results/sanity.csv --> TODO: explain the cause from repo evidence. During development, the remaining Connect-4 errors were traced to nodes where every split has zero gain (XOR-like), and the Adult error to one pair of identical rows with different labels, but neither analysis was committed.
+Fully grown trees do not always reach 100% training accuracy. Connect-4 reaches 99.92–99.96% and Adult 99.997%. <!-- source: results/sanity.csv --> `scripts/training_error_analysis.py` finds a different cause for each:
+
+| dataset | measure | training errors | impure leaves | identical rows with different labels |
+|---|---|---|---|---|
+| Connect-4 | gain | 19 | 9 | none |
+| Connect-4 | gain ratio | 18 | 9 | none |
+| Connect-4 | Gini | 40 | 19 | none |
+| Adult | each measure | 1 | 1 | 1 pair |
+
+<!-- source: report/evidence/training_error_analysis.txt -->
+
+- **Connect-4: zero-gain leaves.** No two Connect-4 training rows conflict, so a perfect fit exists. But when each impure leaf's own rows are re-scored, every attribute scores 0 under that leaf's measure. The no-improvement rule (Section 2.6) therefore stops there. This is the XOR pattern of the edge-case test. For example, one gain-ratio leaf holds 4 rows that differ only in b1, f1, g1 and g3. Each value of each of these attributes covers one loss and one draw, so no single split separates them, although a split on b1 followed by g1 would. <!-- source: report/evidence/training_error_analysis.txt -->
+- **Adult: one conflicting pair.** The training split has exactly one pair of rows with identical attribute values but different labels (one `<=50K`, one `>50K`). Any classifier must miss one of them, and that row is the single training error for all three measures. <!-- source: report/evidence/training_error_analysis.txt -->
 
 ### 5.5 Gain ratio at limited depth on Covertype
 
 On covertype_200k at depth 10, gain ratio reaches 59.85% test accuracy, against 76.69% for gain and 77.50% for Gini. Fully grown, it catches up: 89.18% against 89.64% and 89.09%. <!-- source: results/bench_depth.csv -->
 
 The root scores on covertype_50k show the mechanism:
-- The 40 sparse Soil_Type indicator columns pull the average gain down to 0.029, so the average-gain rule excludes very little.
+- The 40 sparse Soil_Type indicator columns pull the average gain down to 0.029. The rule still excludes 37 of the 53 attributes with a valid split, including several Soil_Type columns with ratios of 0.35–0.39, but the bar is low enough that Wilderness_Area4 (gain 0.210) stays eligible.
 - `Wilderness_Area4 ≤ 0.5` has gain 0.210 but SplitInfo only 0.340, giving a ratio of 0.619. That beats `Elevation ≤ 2717.5`, with gain 0.298, SplitInfo 0.669 and ratio 0.446.
 
 Gain ratio therefore spends early levels splitting off small groups of rows, which leaves less of a depth budget for the informative splits. <!-- source: report/evidence/covertype_50k_gainratio_root_scores.txt -->
@@ -474,7 +517,7 @@ Gain ratio therefore spends early levels splitting off small groups of rows, whi
 - dtree Gini training time grows from 38.8 ms to 3,317.8 ms;
 - scikit-learn's Gini tree grows from 57.5 ms to 4,518.6 ms.
 
-Both are close to linear in the number of rows. <!-- source: results/bench_scaling.csv -->
+Both grow roughly linearly, slightly faster than the row count: from 10k to 581k rows (58×), dtree's Gini training time grows 85.5× and scikit-learn's 78.5×. <!-- source: results/bench_scaling.csv -->
 
 ![Scaling](../results/figures/scaling.png)
 <!-- source: results/figures/scaling.png, from results/bench_scaling.csv -->
@@ -520,7 +563,7 @@ Mean test accuracy %, 5-fold CV. <!-- source: results/compare_summary.csv -->
 | dataset | dtree (best) | dtree tuned | naive Bayes | k-NN | random forest | sklearn tree |
 |---|---|---|---|---|---|---|
 | connect4 | 0.639 | 0.631 | 0.482 | 0.540 | 0.630 | 0.611 |
-| adult | 0.750 | 0.792 | 0.730 | 0.764 | 0.788 | 0.748 |
+| adult | 0.750 | 0.792 | 0.730 | 0.764 | 0.788 | 0.747 |
 | covertype | 0.908 | 0.908 | 0.522 | 0.876 | 0.926 | 0.902 |
 
 Macro-F1 on the three hardest datasets. <!-- source: results/compare_summary.csv -->
@@ -531,7 +574,7 @@ Macro-F1 on the three hardest datasets. <!-- source: results/compare_summary.csv
 Settings `dtree_tuned` chose:
 - gini at depth 8–10 on Adult;
 - gain ratio at depth 15 on Connect-4;
-- fully grown trees (gain or gain ratio) on Covertype.
+- fully grown trees (gain or gain ratio) on covertype and covertype_200k in every fold, and on covertype_50k in four of five folds (the fifth chose gain at depth 30).
 
 <!-- source: results/compare_summary.csv (tuned_settings) -->
 
@@ -560,7 +603,11 @@ Peak RSS in MB, including each process's own data loading; the Python processes 
 - **Against scikit-learn's tree.** A single tree from dtree is at least as accurate as scikit-learn's Gini tree on every dataset except Chess, where it is 0.03 points lower (99.56 against 99.59). It trains faster in every row of the timing table: 1.7× on Covertype (2,147 against 3,616 ms) and 7.8× on Connect-4. It also uses far less memory. <!-- source: results/compare_summary.csv -->
 - **Against the random forest.** The forest is the most accurate classifier on Connect-4 and the three Covertype sets, by 1.2 to 5.0 points over the best single dtree. On Covertype that costs 18.6 times dtree's fit time (39,936 against 2,147 ms) and 6.3 times its memory (2,286 against 361 MB). <!-- source: results/compare_summary.csv -->
 - **Depth tuning on Adult.** The tuned tree beats the forest on Adult, 85.98% against 85.40%, because depth limiting removes the overfitting of the fully grown tree (Section 5.4). <!-- source: results/compare_summary.csv -->
-- **Naive Bayes.** It does well on Adult (82.71%) but poorly on Covertype (65.44%). TODO: if you want to attribute this to the independence assumption failing on Covertype's correlated features, note that the repo has no direct evidence for that.
+- **Naive Bayes.** It does well on Adult (82.71%) but poorly on Covertype (65.44%). <!-- source: results/compare_summary.csv --> A likely cause, which we did not test directly, is that Covertype breaks naive Bayes' assumption that attributes are independent given the class. The data show strong dependence: <!-- interpretation; not tested -->
+  - Hillshade_9am and Hillshade_3pm have a correlation of −0.75 to −0.85 within each class. Six of the 45 pairs of continuous attributes have |r| ≥ 0.5 over all rows.
+  - The 4 Wilderness_Area and 40 Soil_Type columns are one-hot blocks, with exactly one 1 per row in each block. Our naive Bayes gives each column to CategoricalNB as a separate attribute, so the columns of a block are counted as independent evidence although they are fully dependent.
+
+  <!-- source: report/evidence/covertype_dependence.txt (scripts/covertype_dependence.py, all 581,012 rows); scripts/compare_classifiers.py (MixedNB) -->
 - **k-NN.** Its fit time is low, but prediction on Covertype takes 149.5 s per fold, against 13.5 ms for dtree. <!-- source: results/compare_summary.csv -->
 
 ## 7. GPU implementation (extra credit)
@@ -604,21 +651,21 @@ In the benchmark below, every one of the 63 CPU/GPU run pairs reported identical
 
 ### 7.3 Results on the RTX 4070
 
-The machine is the same i7-14700K with an NVIDIA GeForce RTX 4070 (compute capability 8.9, 12,282 MB), CUDA 12.4, and g++-13.4 as nvcc's host compiler. <!-- source: results/machine_BLACK-OUT.txt -->
+The machine is the same i7-14700K with an NVIDIA GeForce RTX 4070 (compute capability 8.9, 12,282 MB), CUDA 12.4, and g++ 13.4 as nvcc's host compiler. <!-- source: results/machine_BLACK-OUT.txt -->
 
 | dataset | CPU train ms | GPU train ms | speedup | end-to-end speedup | GPU init + upload ms | GPU memory MB |
 |---|---|---|---|---|---|---|
 | mushroom | 1.0 | 2.7 | 0.38 | 0.008 | 131.5 + 1.3 | 0.5 |
-| chess | 0.7 | 2.7 | 0.27 | 0.006 | 133.4 + 1.3 | 0.3 |
+| chess | 0.7 | 2.7 | 0.26 | 0.006 | 133.4 + 1.3 | 0.3 |
 | connect4 | 90.7 | 65.2 | 1.39 | 0.52 | 117.5 + 4.6 | 8.6 |
 | adult | 62.9 | 66.1 | 0.95 | 0.35 | 121.8 + 4.0 | 11.9 |
 | covertype_50k | 144.4 | 136.4 | 1.06 | 0.52 | 133.8 + 10.8 | 27.7 |
 | covertype_200k | 680.2 | 467.8 | 1.45 | 1.08 | 123.2 + 47.3 | 125.7 |
 | covertype | 2,281.3 | 1,148.0 | **1.99** | 1.65 | 143.2 + 117.8 | 380.9 |
 
-Gini, fully grown, 70/30 split, median of 3 runs. End-to-end means everything after loading the CSVs: CPU training plus prediction, against GPU context creation, upload, training and prediction. <!-- source: results/gpu_BLACK-OUT.csv -->
+Gini, fully grown, 70/30 split, median of 3 runs. End-to-end means everything after loading the CSVs: CPU training plus prediction, against GPU context creation, upload, training and prediction. <!-- source: results/gpu_BLACK-OUT.csv; run count: scripts/bench_gpu.py (--runs, default 3) -->
 
-On full Covertype the training speedup is 1.84× for gain and 2.08× for gain ratio when fully grown. At depth 10 it is 3.14× for gain, 2.54× for gain ratio and 3.19× for Gini. <!-- source: results/gpu_BLACK-OUT.csv -->
+On full Covertype the training speedup is 1.84× for gain and 2.08× for gain ratio when fully grown. At depth 10 it is 3.14× for gain, 2.53× for gain ratio and 3.19× for Gini. <!-- source: results/gpu_BLACK-OUT.csv -->
 
 ![GPU speedup](../results/figures/gpu_speedup_BLACK-OUT.png)
 <!-- source: results/figures/gpu_speedup_BLACK-OUT.png, from results/gpu_BLACK-OUT.csv -->
@@ -637,7 +684,7 @@ On full Covertype the training speedup is 1.84× for gain and 2.08× for gain ra
 | CPU: partition and bookkeeping | 3.6 | 3.4 | 24.9 | 83.7 |
 | GPU train_ms | 65.2 | 66.1 | 467.8 | 1,148.0 |
 
-Gini, fully grown, median of 3 runs per component, so the components do not sum exactly to train_ms. <!-- source: results/gpu_BLACK-OUT.csv -->
+Gini, fully grown, median of 3 runs per component, so the components do not sum exactly to train_ms. <!-- source: results/gpu_BLACK-OUT.csv; run count: scripts/bench_gpu.py -->
 
 ![GPU time breakdown](../results/figures/gpu_breakdown_BLACK-OUT.png)
 <!-- source: results/figures/gpu_breakdown_BLACK-OUT.png, from results/gpu_BLACK-OUT.csv -->
@@ -656,7 +703,7 @@ GPU context creation alone takes 106–175 ms (the range of the per-configuratio
 | covertype: CPU scoring ms | 663.4 | 401.1 | 200.9 | 82.6 | 29.8 | |
 | covertype: CPU small nodes ms | 148.7 | 346.3 | 691.9 | 1,143.6 | 1,530.9 | |
 
-Gini, fully grown, median of 3 runs. <!-- source: results/gpu_minrows_BLACK-OUT.csv -->
+Gini, fully grown, median of 3 runs. <!-- source: results/gpu_minrows_BLACK-OUT.csv; run count: scripts/bench_gpu.py -->
 
 512 is best on both datasets and is the default. Below it, too many small nodes go to the GPU. Each Covertype node's histogram is dense over thousands of bins, so copying it back and scanning it costs more than counting on the CPU. Above it, more of the tree stays on the slower CPU path. <!-- source: results/gpu_minrows_BLACK-OUT.csv; README.md "Choosing --gpu-min-rows" -->
 
@@ -680,7 +727,12 @@ Training speedup is 0.94–0.99× at 10k rows and above 1× from 25k rows. End t
 
 - **Histograms are dense.** Copying them back and scanning them limits how small the GPU nodes can be. Compacting histograms on the GPU, so that only non-empty bins are copied, is the natural next step. It is not implemented. <!-- source: README.md "Choosing --gpu-min-rows" -->
 - **`transfer_ms` includes allocating the pinned host buffer for histogram downloads.** That buffer is sized for the largest batch, so the cost grows at small cutoffs: 1,508.6 ms with 5,427 MB of GPU memory at `--gpu-min-rows 32` on Covertype. <!-- source: results/gpu_minrows_BLACK-OUT.csv -->
-- **Host memory.** The GPU build's process uses more host memory: 791 MB against 349 MB on Covertype. <!-- source: results/gpu_BLACK-OUT.csv (gpu_peak_rss_kb, cpu_peak_rss_kb; MB = kB/1024) -->
+- **Host memory.** The GPU build's process uses more host memory (peak RSS):
+  - about 104 MB more on Mushroom and Chess (109 MB against 5 MB), a roughly fixed overhead of the GPU process;
+  - 443 MB more on full Covertype, fully grown: 791 MB against 349 MB, or 2.3 times as much;
+  - 592 MB more on the 581k-row shuffled copy in the scaling runs (978 MB against 386 MB).
+
+  The extra memory grows with the data, so it is not only the fixed overhead. <!-- source: results/gpu_BLACK-OUT.csv (gpu_peak_rss_kb, cpu_peak_rss_kb; MB = kB/1024) -->
 - **compute-sanitizer** could not run under WSL2, so device memory errors were checked only indirectly, through the identity and differential tests. <!-- source: report/evidence/test_cuda_summary.txt -->
 - **Scoring stays on the CPU.** This was a deliberate choice to guarantee byte-identical results.
 
@@ -702,11 +754,11 @@ We implemented decision tree induction with information gain, gain ratio (with C
 
 <!-- source: report/evidence/; results/sklearn_crosscheck.csv -->
 
-On the benchmarks, gain ratio was the most accurate measure on Connect-4 and Covertype, but it was the worst when depth was limited on Covertype. Fully grown trees overfit Adult, and tuning the depth on a validation split raised Adult's accuracy from 81.68% to 85.98%, above a 100-tree random forest. <!-- source: results/bench_cv_summary.csv; results/bench_depth.csv; results/compare_summary.csv -->
+On the benchmarks, gain ratio was the most accurate measure on Connect-4 and Covertype, but it was the worst of the three on covertype_200k at every depth limit from 2 to 30. Fully grown trees overfit Adult, and tuning the depth on a validation split raised Adult's accuracy from 81.68% to 85.98%, above a 100-tree random forest. <!-- source: results/bench_cv_summary.csv; results/bench_depth.csv; results/compare_summary.csv; scripts/compare_classifiers.py (n_estimators=100) -->
 
-A single tree trained faster than the random forest and scikit-learn's tree on every dataset, and used less memory than every scikit-learn model. k-NN fits faster on some datasets but predicts far more slowly; naive Bayes fits faster on the two Covertype subsamples. The random forest remained the most accurate on Connect-4 and Covertype, at many times the cost. <!-- source: results/compare_summary.csv -->
+A single tree trained faster than the random forest and scikit-learn's tree on every dataset, and used less memory than every scikit-learn model. k-NN fits faster on some datasets but predicts far more slowly; naive Bayes fits faster than the gain-ratio tree on the two Covertype subsamples, though not faster than the gain and Gini trees. The random forest remained the most accurate on Connect-4 and Covertype, at many times the cost. <!-- source: results/compare_summary.csv -->
 
-The performance pass made Covertype training 3.7–5.2× faster and cut its peak memory 5.1×, without changing any output. The GPU build roughly doubles training speed on the largest dataset with byte-identical results. It does not help on small datasets, where context creation and moving histograms between host and GPU dominate. <!-- source: results/perf_before_after.csv; results/gpu_BLACK-OUT.csv -->
+For fully grown trees, the performance pass made Covertype training 3.7–5.2× faster and cut its peak memory 5.1×, without changing any output. The GPU build roughly doubles training speed on the largest dataset with byte-identical results. It does not help on small datasets, where context creation and moving histograms between host and GPU dominate. <!-- source: results/perf_before_after.csv; results/gpu_BLACK-OUT.csv -->
 
 ## Appendix A. Machines
 
@@ -733,7 +785,8 @@ make verify-baseline # byte-identity against the v0-baseline tag, before/after t
 make cuda            # ./dtree_cuda (needs nvcc)
 make test-cuda       # GPU correctness suite
 make bench-gpu       # CPU vs GPU benchmark for this machine
-report/make_evidence.sh   # regenerate report/evidence/
+report/make_evidence.sh   # regenerate report/evidence/ (SKIP_TESTS=1 skips the slow parts)
+tests/mutation_test.sh    # six injected bugs against the differential test
 ```
 
 <!-- source: Makefile; README.md -->
@@ -747,8 +800,8 @@ report/make_evidence.sh   # regenerate report/evidence/
 | `src/tree.{h,cpp}` | split search, tree growth (depth-first and level-wise), prediction, printing |
 | `src/main.cpp` | command-line interface |
 | `src/gpu.h`, `src/gpu_split.cu`, `src/gpu_predict.cu`, `src/gpu_common.cuh` | GPU build |
-| `tests/` | textbook tests, edge cases, Python reference, differential and GPU tests, sklearn comparison |
-| `scripts/` | data pipeline, benchmarks, plots, baseline verification |
+| `tests/` | textbook tests, edge cases, Python reference, differential, mutation and GPU tests, sklearn comparison |
+| `scripts/` | data pipeline, benchmarks, plots, baseline verification, the training-error and Covertype dependence analyses |
 | `data/examples/` | AllElectronics table and the two toy examples |
 | `results/` | benchmark CSVs, machine files, figures |
 | `report/` | this report, its evidence files and the script that regenerates them |

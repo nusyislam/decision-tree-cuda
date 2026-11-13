@@ -1,0 +1,15 @@
+################ ./dtree
+== ./dtree: 39 passed, 0 failed
+== edge cases: 9 passed, 0 failed
+differential: bin=./dtree seed=1 trials=500 comparisons=1500 rows=5-60 failures=0
+  coverage: split_threshold=888, split_multiway=658, split_subset=329, tree_depth>=3=717, single_leaf=180, data_with_?=416, test_unseen_cat=358, duplicate_rows=394, onevsrest_>12_values=11, stopping_params=330
+compare_sklearn: bin=./dtree  split=70/30 stratified, random_state=42
+NOTE: iris/gini: test accuracy differs by -6.7 points (> 3.0). sklearn alone ranges 91.1-97.8% over random_state 0-9, so dtree's 91.1% is inside that range: consistent with tie-breaking.
+################ ./dtree_debug
+== ./dtree_debug: 39 passed, 0 failed
+== edge cases: 9 passed, 0 failed
+differential: bin=./dtree_debug seed=1 trials=500 comparisons=1500 rows=5-60 failures=0
+  coverage: split_threshold=888, split_multiway=658, split_subset=329, tree_depth>=3=717, single_leaf=180, data_with_?=416, test_unseen_cat=358, duplicate_rows=394, onevsrest_>12_values=11, stopping_params=330
+compare_sklearn: bin=./dtree_debug  split=70/30 stratified, random_state=42
+NOTE: iris/gini: test accuracy differs by -6.7 points (> 3.0). sklearn alone ranges 91.1-97.8% over random_state 0-9, so dtree's 91.1% is inside that range: consistent with tie-breaking.
+make test: ALL SUITES PASSED

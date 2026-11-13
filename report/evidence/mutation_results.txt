@@ -1,0 +1,10 @@
+# tests/mutation_test.sh: differential test (tests/differential.py --trials 500 --seed 1) against six mutants
+# compiler: g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0; flags: -std=c++17 -O2 -ffp-contract=off
+# source commit: b682013
+majority_tie_high        CAUGHT   failures=577/1500  src/tree.cpp: if (counts[c] > counts[best]) -> if (counts[c] >= counts[best])  (majority-class ties go to the highest class id instead of the lowest)
+missing_always_left      CAUGHT   failures=662/1500  src/tree.cpp: const bool miss_left = nl >= nr; -> const bool miss_left = true;  (rows with a missing value always go to the left branch instead of the larger one)
+no_avg_gain_constraint   CAUGHT   failures=383/1500  src/tree.cpp: (m != Metric::GainRatio || c.gain >= avg - kEps) -> (true)  (gain ratio without C4.5's average-gain eligibility rule)
+subset_limit_3           CAUGHT   failures=284/1500  src/tree.h: int max_subset_values = 12; -> int max_subset_values = 3;  (Gini exhaustive subset search limited to 3 values instead of 12 (one-vs-rest above))
+unseen_multiway_child0   CAUGHT   failures=244/1500  src/tree.cpp: if (child < 0) return nd.majority; -> if (child < 0) { idx = nd.branch_child[0]; break; }  (an unseen or missing value at a multiway node goes to the first branch instead of the node majority)
+gr_threshold_by_ratio    CAUGHT   failures=235/1500  src/tree.cpp: m == Metric::GainRatio ? Metric::Gain : m -> m  (gain-ratio thresholds chosen by maximum ratio instead of maximum gain)
+mutation_test: all 6 mutants caught

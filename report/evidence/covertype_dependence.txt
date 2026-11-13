@@ -1,0 +1,19 @@
+# scripts/covertype_dependence.py on data/processed/covertype.csv: 581012 rows, 10 continuous attributes, 4 wilderness and 40 soil 0/1 columns, 7 classes
+
+== Pearson correlation between continuous attributes, all rows (45 pairs)
+  pairs with |r| >= 0.3: 11
+  pairs with |r| >= 0.5: 6
+  pairs with |r| >= 0.7: 1
+  strongest pairs (overall r, then min..max r within the 7 classes):
+    Hillshade_9am                        Hillshade_3pm                        r=-0.780   within-class -0.849..-0.751
+    Aspect                               Hillshade_3pm                        r=+0.647   within-class +0.501..+0.738
+    Horizontal_Distance_To_Hydrology     Vertical_Distance_To_Hydrology       r=+0.606   within-class +0.581..+0.836
+    Hillshade_Noon                       Hillshade_3pm                        r=+0.594   within-class +0.497..+0.851
+    Aspect                               Hillshade_9am                        r=-0.579   within-class -0.645..-0.548
+    Slope                                Hillshade_Noon                       r=-0.527   within-class -0.679..-0.424
+    Elevation                            Horizontal_Distance_To_Roadways      r=+0.366   within-class -0.031..+0.597
+    Aspect                               Hillshade_Noon                       r=+0.336   within-class +0.241..+0.509
+
+== one-hot blocks (ones per row within each block)
+  Wilderness_Area1-4: 1 ones in 581012 rows
+  Soil_Type1-40: 1 ones in 581012 rows

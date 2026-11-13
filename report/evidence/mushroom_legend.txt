@@ -1,0 +1,7 @@
+# from data/raw/agaricus-lepiota.names, section 7 (downloaded by scripts/download_data.sh)
+(classes: edible=e, poisonous=p)
+odor: almond=a,anise=l,creosote=c,fishy=y,foul=f, musty=m,none=n,pungent=p,spicy=s
+gill-size: broad=b,narrow=n
+stalk-color-below-ring: brown=n,buff=b,cinnamon=c,gray=g,orange=o, pink=p,red=e,white=w,yellow=y
+spore-print-color: black=k,brown=n,buff=b,chocolate=h,green=r, orange=o,purple=u,white=w,yellow=y
+habitat: grasses=g,leaves=l,meadows=m,paths=p, urban=u,waste=w,woods=d
