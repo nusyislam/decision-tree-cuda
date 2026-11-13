@@ -23,7 +23,9 @@ void usage(std::FILE* f) {
         "usage: dtree --train train.csv [--test test.csv] --metric gain|gainratio|gini\n"
         "             [--max-depth N] [--min-samples-split N] [--label-col NAME|INDEX]\n"
         "             [--categorical col1,col2,...] [--print-tree] [--show-root-scores]\n"
-        "             [--predictions out.csv]\n");
+        "             [--predictions out.csv]\n"
+        "       dtree --train data.csv --describe [--label-col ..] [--categorical ..]\n"
+        "             (print the inferred schema and exit)\n");
 }
 
 std::vector<std::string> split_commas(const std::string& s) {
@@ -137,7 +139,7 @@ int main(int argc, char** argv) {
     std::string train_path, test_path, pred_path;
     LoadOptions lopts;
     TreeParams params;
-    bool have_metric = false, print_tree = false, root_scores = false;
+    bool have_metric = false, print_tree = false, root_scores = false, describe = false;
 
     try {
         for (int i = 1; i < argc; ++i) {
@@ -160,12 +162,13 @@ int main(int argc, char** argv) {
             else if (a == "--label-col") lopts.label_col = need("--label-col");
             else if (a == "--categorical") lopts.force_categorical = split_commas(need("--categorical"));
             else if (a == "--print-tree") print_tree = true;
+            else if (a == "--describe") describe = true;
             else if (a == "--show-root-scores") root_scores = true;
             else if (a == "--predictions") pred_path = need("--predictions");
             else if (a == "-h" || a == "--help") { usage(stdout); return 0; }
             else throw std::runtime_error("unknown option: " + a);
         }
-        if (train_path.empty() || !have_metric) {
+        if (train_path.empty() || (!have_metric && !describe)) {
             usage(stderr);
             return 2;
         }
@@ -174,6 +177,23 @@ int main(int argc, char** argv) {
 
         Dataset train;
         Schema schema = load_training(train_path, lopts, train);
+        if (describe) {
+            // One line per attribute, as inferred by the loader, then the label.
+            int ncat = 0, ncont = 0;
+            for (const auto& a : schema.attrs) {
+                if (a.type == AttrType::Categorical) {
+                    ++ncat;
+                    std::printf("attr name=%s type=categorical values=%zu\n", a.name.c_str(), a.categories.size());
+                } else {
+                    ++ncont;
+                    std::printf("attr name=%s type=continuous\n", a.name.c_str());
+                }
+            }
+            std::printf("label name=%s classes=%d\n", schema.label_name.c_str(), schema.num_classes());
+            std::printf("DESCRIBE rows=%zu attributes=%zu categorical=%d continuous=%d classes=%d\n", train.n_rows,
+                        schema.attrs.size(), ncat, ncont, schema.num_classes());
+            return 0;
+        }
         Dataset test;
         const bool have_test = !test_path.empty();
         if (have_test) test = load_with_schema(test_path, schema);

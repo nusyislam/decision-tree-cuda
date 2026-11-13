@@ -18,6 +18,30 @@ make test TRIALS=2000 SEED=7   # a longer differential run
 
 See [Test suite](#test-suite) for what `make test` runs.
 
+## Benchmark data (UCI)
+
+```
+make data                                   # download, preprocess, split (needs network the first time)
+.venv/bin/python scripts/dataset_stats.py   # -> results/dataset_stats.csv
+.venv/bin/python scripts/sanity_run.py      # -> results/sanity.csv (fully grown and --max-depth 10)
+.venv/bin/python scripts/crosscheck_sklearn.py   # -> results/sklearn_crosscheck.csv
+scripts/tree_top.sh 3 ./dtree --train data/processed/mushroom.train.csv --metric gain   # top 3 levels
+```
+
+| Dataset | Rows | Attributes | Classes | Split used |
+|---|---|---|---|---|
+| mushroom | 8,124 | 22 categorical (`?` in stalk-root) | 2 | stratified 70/30, seed 42 |
+| chess (kr-vs-kp) | 3,196 | 36 categorical | 2 | stratified 70/30, seed 42 |
+| connect4 | 67,557 | 42 categorical | 3 | stratified 70/30, seed 42 |
+| adult | 48,842 | 8 categorical + 6 continuous | 2 | UCI's adult.data / adult.test |
+| covertype | 581,012 | 54 numeric (44 of them 0/1 indicators) | 7 | stratified 70/30, seed 42 |
+| covertype_50k / _200k | 50,000 / 200,000 | as covertype | 7 | stratified subsample, then 70/30 |
+
+- `scripts/download_data.sh` fetches the original files into `data/raw/`.
+- `scripts/preprocess.py` writes `data/processed/<name>.csv`. Each file has the real attribute names (from the `.names`/`.info` files; kr-vs-kp's names come from the UCI metadata) and the class last. Fields are stripped of whitespace, and `?` is kept. Nothing else is transformed, so covertype's 0/1 indicator columns stay numeric and are inferred as continuous.
+- `scripts/make_splits.py` writes `<name>.train.csv`/`.test.csv` and `<name>.folds.csv` (`row_index,fold`: a stratified 5-fold split of `<name>.csv`, seed 42).
+- `./dtree --describe` prints the inferred schema without training.
+
 ## Usage
 
 ```
@@ -25,6 +49,7 @@ See [Test suite](#test-suite) for what `make test` runs.
         [--max-depth N] [--min-samples-split N] [--label-col NAME|INDEX]
         [--categorical col1,col2] [--print-tree] [--show-root-scores]
         [--predictions out.csv]
+./dtree --train data.csv --describe        # print inferred attribute types and exit
 ```
 
 - `--label-col`: a column name, or a 0-based index if no column has that name. The default is the last column.

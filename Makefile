@@ -8,7 +8,7 @@ BINS     := ./dtree ./dtree_debug
 TRIALS   ?= 500
 SEED     ?= 1
 
-.PHONY: all test venv clean
+.PHONY: all test venv data clean
 
 all: dtree dtree_debug
 
@@ -26,6 +26,13 @@ $(VENV)/.installed: requirements.txt
 	python3 -m venv $(VENV)
 	$(VENV)/bin/pip install -q -r requirements.txt
 	touch $@
+
+# UCI benchmark data: download (skips existing files) -> data/processed/<name>.csv
+# -> 70/30 splits, 5-fold indices, covertype subsamples. data/ is gitignored.
+data: $(VENV)/.installed
+	bash scripts/download_data.sh
+	$(PY) scripts/preprocess.py
+	$(PY) scripts/make_splits.py
 
 # Every suite runs against both binaries; all suites run even if one fails, and
 # the target fails at the end if any did.
