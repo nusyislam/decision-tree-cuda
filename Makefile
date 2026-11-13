@@ -8,7 +8,7 @@ BINS     := ./dtree ./dtree_debug
 TRIALS   ?= 500
 SEED     ?= 1
 
-.PHONY: all test venv data verify-baseline clean
+.PHONY: all test venv data bench plots verify-baseline clean
 
 all: dtree dtree_debug
 
@@ -33,6 +33,14 @@ data: $(VENV)/.installed
 	bash scripts/download_data.sh
 	$(PY) scripts/preprocess.py
 	$(PY) scripts/make_splits.py
+
+# Benchmarks (serial, single-threaded; takes a while, compare_classifiers longest).
+bench: dtree $(VENV)/.installed
+	$(PY) scripts/run_bench.py all
+	$(PY) scripts/compare_classifiers.py
+
+plots: $(VENV)/.installed
+	$(PY) scripts/plot.py
 
 # Byte-identical output vs the v0-baseline tag on every sanity configuration, plus timing.
 verify-baseline: dtree $(VENV)/.installed

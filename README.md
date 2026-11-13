@@ -41,6 +41,26 @@ scripts/tree_top.sh 3 ./dtree --train data/processed/mushroom.train.csv --metric
 - `scripts/preprocess.py` writes `data/processed/<name>.csv`. Each file has the real attribute names (from the `.names`/`.info` files; kr-vs-kp's names come from the UCI metadata) and the class last. Fields are stripped of whitespace, and `?` is kept. Nothing else is transformed, so covertype's 0/1 indicator columns stay numeric and are inferred as continuous.
 - `scripts/make_splits.py` writes `<name>.train.csv`/`.test.csv` and `<name>.folds.csv` (`row_index,fold`: a stratified 5-fold split of `<name>.csv`, seed 42).
 - `./dtree --describe` prints the inferred schema without training.
+- In `results/sanity.csv` (written before the RSS fix), peak RSS values below about 16 MB are the Python driver's size, not dtree's; see the `peak_rss_kb` note under Usage.
+
+## Benchmarks
+
+```
+make bench    # run_bench.py all + compare_classifiers.py (serial, single-threaded; about 1.5 h, mostly k-NN/RF on covertype)
+make plots    # results/figures/*.png and *.pdf
+make verify-baseline   # byte-identity vs the v0-baseline tag, plus before/after timing
+```
+
+| Script | Output |
+|---|---|
+| `scripts/run_bench.py cv` | `results/bench_cv.csv` (per fold) and `bench_cv_summary.csv`: 5-fold CV on the fold files, 3 metrics, accuracy, macro-F1, size, load/train/predict ms, peak RSS. Timings are the median of 3 runs. |
+| `scripts/run_bench.py depth` | `results/bench_depth.csv`: `--max-depth` sweep on adult, connect4 and covertype_200k (70/30). |
+| `scripts/run_bench.py scaling` | `results/bench_scaling.csv`: covertype 10k to 581k rows, dtree and sklearn's tree (median of 3, each in its own process). |
+| `scripts/run_bench.py machine` | `results/machine.txt`: CPU, RAM, OS, compiler and flags, library versions. |
+| `scripts/compare_classifiers.py` | `results/compare.csv` and `compare_summary.csv`: dtree (from `bench_cv.csv`) vs naive Bayes, k-NN (k=5), random forest (100 trees) and sklearn trees on the same folds. Preprocessing is fitted inside each fold (see the script docstring). n_jobs=1 and single-threaded BLAS; 15-minute timeout per run. |
+| `scripts/plot.py` | `results/figures/`: cv_accuracy, tree_size, depth_sweep, scaling, compare_accuracy, compare_fit_time, before_after. |
+
+**Row order affects speed, not results.** dtree's per-node passes read each column at the node's row ids. `covertype.csv` keeps UCI's spatially ordered rows, so a node's rows sit close together in memory. A shuffled copy grows the identical tree 1.6× more slowly (2.03 s vs 3.29 s); the 400k subsample put back into file order is 1.5× faster (2.16 s vs 1.42 s). Because of this, the scaling series uses shuffled order at every size (`covertype_581k` is the full set, shuffled). The CV fold files keep each dataset's file order: shuffled for the covertype_50k/200k subsamples, original order for full covertype.
 
 ## Usage
 

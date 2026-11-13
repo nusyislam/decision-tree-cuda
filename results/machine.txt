@@ -1,0 +1,11 @@
+date:         2026-11-12 20:29:17 EST
+cpu:          Intel(R) Core(TM) i7-14700K
+logical cpus: 28  (all benchmarks single-threaded, serial)
+cores/socket: 14
+ram:          15Gi
+os:           Ubuntu 26.04 LTS  kernel 6.18.58.1-microsoft-standard-WSL2
+compiler:     g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+build flags:  dtree: -std=c++17 -Wall -Wextra -Wpedantic -Wshadow -O2 | dtree_debug: -std=c++17 -Wall -Wextra -Wpedantic -Wshadow -g -O0 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined
+dtree commit: 3979351
+python:       3.14.4  numpy 2.5.4  pandas 3.1.1  scikit-learn 1.9.1
+threads:      OMP/OPENBLAS/MKL/BLIS_NUM_THREADS=1 for sklearn subprocesses; n_jobs=1
