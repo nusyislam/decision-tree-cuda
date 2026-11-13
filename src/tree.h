@@ -60,6 +60,18 @@ struct TreeParams {
     int max_subset_values = 12;  // Gini categorical: exhaustive subsets up to this many values
 };
 
+// Per-node class-histogram layout used by the level-wise (GPU) path. For one node,
+// attribute a occupies bins[a] * k int32 counters starting at offset[a]:
+//   continuous:  bin q = value rank q (0 .. D-1), bin D = missing value
+//   categorical: bin v = category id v
+// Counter [bin * k + class] counts the node's rows with that bin and class.
+struct HistLayout {
+    std::vector<int32_t> bins;
+    std::vector<int64_t> offset;
+    int64_t per_node = 0;
+    int k = 0;
+};
+
 // Split search for one dataset. Construct once (it precomputes per-attribute value
 // ranks, O(n log n) per continuous attribute) and reuse for every node.
 class SplitFinder {
@@ -67,12 +79,20 @@ public:
     SplitFinder(const Dataset& d, const Schema& s, const TreeParams& p);
     // Best split on attribute `attr` over rows[0..n); `counts` are the class counts of those rows.
     SplitCandidate evaluate(const int32_t* rows, int32_t n, int32_t attr, const std::vector<int32_t>& counts);
+    // Same result as evaluate(), computed from the node's histogram block for `attr`
+    // (h = node histogram + layout().offset[attr]); n rows with class counts `counts`.
+    SplitCandidate evaluate_hist(int32_t attr, const int32_t* h, int32_t n, const std::vector<int32_t>& counts);
+    const HistLayout& layout() const { return layout_; }
+    // Histogram bin of `row` for attribute `attr` (see HistLayout).
+    int32_t bin_code(int32_t attr, size_t row) const;
 
 private:
     SplitCandidate eval_continuous(const int32_t* rows, int32_t n, int32_t attr, double parent_imp);
-    SplitCandidate eval_multiway(const int32_t* rows, int32_t n, int32_t attr, double parent_imp);
-    SplitCandidate eval_subset(const int32_t* rows, int32_t n, int32_t attr, double parent_imp);
-    std::vector<int32_t> category_counts(const int32_t* rows, int32_t n, const AttrInfo& a);
+    SplitCandidate scan_continuous(int32_t attr, int32_t n, int32_t n_miss, const int32_t* miss,
+                                   const int32_t* counts, const int32_t* sizes, double parent_imp);
+    SplitCandidate score_multiway(int32_t attr, const int32_t* counts, const int32_t* sizes, int32_t n, double parent_imp);
+    SplitCandidate score_subset(int32_t attr, const int32_t* counts, const int32_t* sizes, int32_t n, double parent_imp);
+    void category_counts(const int32_t* rows, int32_t n, const AttrInfo& a);
 
     const Dataset& d_;
     const Schema& s_;
@@ -81,7 +101,8 @@ private:
     std::vector<int32_t> rank_;                  // num_cont * n_rows, column-major; -1 = missing
     std::vector<std::vector<double>> distinct_;  // per continuous column: sorted distinct values
     // Reused scratch buffers.
-    std::vector<int32_t> bin_size_, bin_counts_, touched_;
+    std::vector<int32_t> bin_size_, bin_counts_, touched_, hsize_;
+    HistLayout layout_;
     std::vector<int32_t> cat_counts_, cat_sizes_;
     std::vector<int32_t> miss_, left_, total_, buf_;
 };
@@ -91,9 +112,56 @@ private:
 // average-gain constraint; `avg_gain_out` (optional) receives the average gain.
 int select_best(std::vector<SplitCandidate>& cands, Metric m, double* avg_gain_out);
 
+// A contiguous range [begin, end) of the tree's row index array (one node's rows).
+struct NodeRange {
+    int32_t begin, end;
+};
+
+// Builds per-node class histograms (HistLayout) for the level-wise driver.
+class NodeHistogrammer {
+public:
+    virtual ~NodeHistogrammer() = default;
+    // The row index array for the coming level; ranges passed to build() index into it.
+    virtual void begin_level(const int32_t* idx, size_t n) = 0;
+    // Largest number of nodes build() accepts at once.
+    virtual int32_t max_batch_nodes() const = 0;
+    // Histograms of `nodes`: nodes.size() * layout.per_node counters, node j's block at
+    // j * per_node. The buffer belongs to the histogrammer and is valid until the next call.
+    virtual const int32_t* build(const std::vector<NodeRange>& nodes) = 0;
+};
+
+// CPU reference implementation (used by `dtree --levelwise` and the tests).
+class CpuHistogrammer : public NodeHistogrammer {
+public:
+    CpuHistogrammer(const Dataset& d, const SplitFinder& finder, int32_t max_batch);
+    void begin_level(const int32_t* idx, size_t) override { idx_ = idx; }
+    int32_t max_batch_nodes() const override { return max_batch_; }
+    const int32_t* build(const std::vector<NodeRange>& nodes) override;
+
+private:
+    const Dataset& d_;
+    HistLayout layout_;
+    int32_t max_batch_;
+    std::vector<int32_t> codes_;  // attributes x rows, column-major
+    std::vector<int32_t> out_;
+    const int32_t* idx_ = nullptr;
+};
+
+struct LevelwiseStats {
+    double hist_ms = 0;   // wall time inside the histogrammer (begin_level + build)
+    double score_ms = 0;  // CPU split scoring from histograms
+    double small_ms = 0;  // CPU depth-first growth of subtrees below min_rows
+    long levels = 0, batches = 0, gpu_nodes = 0, small_subtrees = 0;
+};
+
 class DecisionTree {
 public:
     void fit(const Dataset& d, const Schema& s, const TreeParams& p);
+    // Hybrid level-wise growth: nodes with >= min_rows rows get their histograms from
+    // `hist` level by level; smaller nodes grow their whole subtree depth-first on the
+    // CPU. Produces the same tree as fit() (node numbering may differ).
+    void fit_levelwise(const Dataset& d, const Schema& s, const TreeParams& p, SplitFinder& finder,
+                       NodeHistogrammer& hist, int32_t min_rows, LevelwiseStats* stats);
     int32_t predict_row(const Dataset& d, size_t r) const;
     std::vector<int32_t> predict(const Dataset& d) const;
     void print(std::ostream& os, const Schema& s) const;
@@ -104,6 +172,21 @@ public:
     const std::vector<Node>& nodes() const { return nodes_; }
 
 private:
+    struct Work {
+        int32_t node;
+        int32_t begin, end;
+        std::vector<uint8_t> used;  // categorical attributes already used by a multiway split on this path
+    };
+    struct Scratch {
+        std::vector<int32_t> idx, tmp, bucket;
+        std::vector<SplitCandidate> cands;
+    };
+    Work start(const Dataset& d, const Schema& s, Scratch& sc);
+    bool init_node(const Dataset& d, const TreeParams& p, int k, int32_t node, const int32_t* rows, int32_t nrows);
+    static bool choose_split(const TreeParams& p, std::vector<SplitCandidate>& cands, SplitCandidate& best);
+    void apply_split(const Dataset& d, const Schema& s, Scratch& sc, const Work& w, SplitCandidate& best,
+                     std::vector<Work>& children);
+    void grow_subtree(const Dataset& d, const Schema& s, const TreeParams& p, SplitFinder& finder, Scratch& sc, Work root);
     void print_node(std::ostream& os, const Schema& s, int32_t idx, const std::string& prefix) const;
     std::vector<Node> nodes_;
 };

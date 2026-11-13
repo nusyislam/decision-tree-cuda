@@ -2,6 +2,9 @@
 # Run every case in tests/edge_cases/<case>/ under all three metrics and diff the
 # output against <case>/expected.txt.
 #   usage: tests/run_edge_cases.sh [path/to/dtree] [--update]
+#   EXTRA_ARGS="..." adds arguments to every run (e.g. --gpu-min-rows 1 for dtree_cuda).
+# The GPU build's extra output (the "GPU ..." line and the SUMMARY fields after
+# peak_rss_kb) is removed, so both builds are checked against the same expected.txt.
 # Each case directory has train.csv and optionally test.csv. The run uses
 # --print-tree and --show-root-scores (plus --test/--predictions when test.csv exists).
 # Timing and memory fields in the SUMMARY line are masked. --update rewrites
@@ -22,7 +25,7 @@ for case_dir in "$DIR"/*/; do
     actual="$TMP/$name.txt"
     : >"$actual"
     for m in gain gainratio gini; do
-        args=(--train train.csv --metric "$m" --print-tree --show-root-scores)
+        args=(--train train.csv --metric "$m" --print-tree --show-root-scores ${EXTRA_ARGS:-})
         [ -f "$case_dir/test.csv" ] && args+=(--test test.csv --predictions "$TMP/pred.csv")
         rm -f "$TMP/pred.csv"
         {
@@ -30,7 +33,7 @@ for case_dir in "$DIR"/*/; do
             (cd "$case_dir" && "$BIN" "${args[@]}" 2>&1)
             echo "exit=$?"
             [ -f "$TMP/pred.csv" ] && { echo "predictions:"; cat "$TMP/pred.csv"; }
-        } | sed -E 's/load_ms=[0-9.]+/load_ms=*/; s/train_ms=[0-9.]+/train_ms=*/; s/predict_ms=[0-9.]+/predict_ms=*/; s/predict_test_ms=[0-9.]+/predict_test_ms=*/; s/peak_rss_kb=[0-9-]+/peak_rss_kb=*/' >>"$actual"
+        } | sed -E 's/load_ms=[0-9.]+/load_ms=*/; s/train_ms=[0-9.]+/train_ms=*/; s/predict_ms=[0-9.]+/predict_ms=*/; s/predict_test_ms=[0-9.]+/predict_test_ms=*/; s/peak_rss_kb=[0-9-]+.*/peak_rss_kb=*/; /^GPU name=/d' >>"$actual"
     done
     if [ $UPDATE -eq 1 ]; then
         cp "$actual" "$case_dir/expected.txt"

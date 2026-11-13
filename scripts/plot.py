@@ -54,7 +54,9 @@ def read(name):
 def save(fig, name):
     os.makedirs(FIG, exist_ok=True)
     for ext in ("png", "pdf"):
-        fig.savefig(os.path.join(FIG, f"{name}.{ext}"), dpi=200, bbox_inches="tight")
+        # No creation date in the PDF, so re-plotting unchanged data gives an unchanged file.
+        fig.savefig(os.path.join(FIG, f"{name}.{ext}"), dpi=200, bbox_inches="tight",
+                    metadata={"CreationDate": None} if ext == "pdf" else None)
     plt.close(fig)
     print(f"  results/figures/{name}.png / .pdf")
 
@@ -274,8 +276,147 @@ def fig_before_after():
     save(fig, "before_after")
 
 
+# ------------------------------------------------------------------------ GPU figures
+
+def gpu_files():
+    import glob
+    return sorted(p for p in glob.glob(os.path.join(RES, "gpu_*.csv")) if not os.path.basename(p).startswith("gpu_minrows_"))
+
+
+def gpu_rows(path):
+    with open(path) as fh:
+        return [r for r in csv.DictReader(fh) if r.get("status") == "ok"]
+
+
+def host_of(path):
+    return os.path.basename(path)[len("gpu_"):-len(".csv")]
+
+
+def fnum(r, k):
+    v = r.get(k, "")
+    return float(v) if v not in ("", None) else 0.0
+
+
+def fig_gpu_speedup(path):
+    rows = [r for r in gpu_rows(path) if r["section"] == "dataset" and r["max_depth"] == "none"]
+    if not rows:
+        return
+    names = [d for d in DATASETS if any(r["dataset"] == d for r in rows)]
+    get = {(r["dataset"], r["metric"]): r for r in rows}
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
+    for ax, key, title in ((axes[0], "train_speedup", "Training only (train_ms)"),
+                           (axes[1], "e2e_speedup", "End to end (incl. GPU init + upload + predict)")):
+        vals = {METRIC_LABEL[m]: [fnum(get.get((d, m), {}), key) for d in names] for m in METRICS}
+        grouped_bars(ax, names, [METRIC_LABEL[m] for m in METRICS], vals, None, SLOTS)
+        ax.axhline(1.0, color=INK, lw=1, zorder=3)
+        ax.set_title(title)
+        ds_ticks(ax, names)
+        ax.tick_params(axis="x", labelsize=7.5)
+    axes[0].set_ylabel("speedup of dtree_cuda over dtree (×)")
+    h, l = axes[0].get_legend_handles_labels()
+    fig.legend(h, l, ncol=3, loc="lower center", bbox_to_anchor=(0.5, 1.0))
+    gpu = rows[0].get("gpu_name", "")
+    fig.text(0.5, -0.04, f"{gpu}, host {host_of(path)}; fully grown, 70/30 split, median of 3; below the 1× line the GPU build is slower",
+             ha="center", fontsize=8, color=INK2)
+    fig.tight_layout()
+    save(fig, f"gpu_speedup_{host_of(path)}")
+
+
+def fig_gpu_breakdown(path):
+    rows = [r for r in gpu_rows(path) if r["section"] == "dataset" and r["max_depth"] == "none" and r["metric"] == "gini"]
+    if not rows:
+        return
+    names = [d for d in DATASETS if any(r["dataset"] == d for r in rows)]
+    get = {r["dataset"]: r for r in rows}
+    parts = [("cpu_rank_ms", "CPU: value ranks"), ("hist_kernel_ms", "GPU: histogram kernels"),
+             ("hist_d2h_ms", "copy: histograms to host"), ("idx_h2d_ms", "copy: row index to GPU"),
+             ("hist_other_ms", "GPU: memset + launch/sync"), ("cpu_score_ms", "CPU: scoring from histograms"),
+             ("cpu_small_ms", "CPU: small-node subtrees"), ("cpu_other_ms", "CPU: partition + bookkeeping")]
+    colors = ["#86b6ef", "#2a78d6", "#eb6834", "#f2a481", "#1baf7a", "#eda100", "#e87ba4", "#6250d6"]
+    fig, ax = plt.subplots(figsize=(10, 4.2))
+    w = 0.38
+    for j, d in enumerate(names):
+        r = get[d]
+        cpu = fnum(r, "cpu_train_ms")
+        ax.bar(j - w / 2 - 0.01, 1.0, w, color=MUTED, zorder=2, label="dtree (CPU) train_ms" if j == 0 else None)
+        bottom = 0.0
+        for (k, label), c in zip(parts, colors):
+            v = max(fnum(r, k), 0.0) / cpu if cpu else 0
+            ax.bar(j + w / 2 + 0.01, v, w, bottom=bottom, color=c, edgecolor="white", linewidth=0.6, zorder=2,
+                   label=label if j == 0 else None)
+            bottom += v
+        ax.text(j + w / 2 + 0.01, bottom + 0.03, f"{bottom:.2f}", ha="center", fontsize=7.5, color=INK2)
+        ax.text(j, -0.16, f"CPU {cpu:,.0f} ms\n+init/upload {fnum(r, 'gpu_init_ms') + fnum(r, 'transfer_ms'):,.0f} ms",
+                ha="center", va="top", fontsize=6.8, color=INK2, transform=ax.get_xaxis_transform())
+    ax.set_ylabel("time relative to dtree (CPU) train_ms")
+    ds_ticks(ax, names)
+    ax.tick_params(axis="x", pad=26)
+    ax.legend(ncol=3, loc="lower center", bbox_to_anchor=(0.5, 1.0), fontsize=7.5)
+    ax.set_title("dtree_cuda train_ms breakdown (gini, fully grown); left bar = CPU build = 1.0", pad=58)
+    save(fig, f"gpu_breakdown_{host_of(path)}")
+
+
+def fig_gpu_scaling(path):
+    rows = [r for r in gpu_rows(path) if r["section"] == "scaling"]
+    if not rows:
+        return
+    fig, ax = plt.subplots(figsize=(6.5, 3.8))
+    for m in METRICS:
+        sel = sorted((r for r in rows if r["metric"] == m), key=lambda r: int(r["train_rows"]))
+        xs = [int(r["train_rows"]) for r in sel]
+        ax.plot(xs, [fnum(r, "train_speedup") for r in sel], color=METRIC_COLOR[m], lw=2, marker="o", ms=4,
+                label=f"{METRIC_LABEL[m]}: train only")
+        ax.plot(xs, [fnum(r, "e2e_speedup") for r in sel], color=METRIC_COLOR[m], lw=1.4, ls=(0, (3, 2)),
+                label=f"{METRIC_LABEL[m]}: end to end")
+    ax.axhline(1.0, color=INK, lw=1)
+    ax.set_xscale("log")
+    ax.set_xlabel("training rows (covertype subsamples, shuffled; log scale)")
+    ax.set_ylabel("speedup of dtree_cuda over dtree (×)")
+    ax.set_ylim(0, None)
+    ax.legend(ncol=2, loc="lower center", bbox_to_anchor=(0.5, 1.0), fontsize=7.5)
+    ax.set_title(f"GPU speedup vs training rows ({host_of(path)})", pad=44)
+    save(fig, f"gpu_scaling_{host_of(path)}")
+
+
+def fig_gpu_machines(paths):
+    if len(paths) < 2:
+        return
+    fig, ax = plt.subplots(figsize=(10, 4))
+    names = DATASETS
+    seen = set()
+    for i, p in enumerate(paths):
+        rows = {r["dataset"]: r for r in gpu_rows(p) if r["section"] == "dataset" and r["max_depth"] == "none"
+                and r["metric"] == "gini"}
+        color = SLOTS[i % len(SLOTS)]
+        for j, d in enumerate(names):
+            if d not in rows:
+                continue
+            seen.add(d)
+            x = j - 0.25 + 0.5 * i / max(1, len(paths) - 1)
+            ax.scatter([x], [fnum(rows[d], "cpu_train_ms") / 1000], s=40, facecolor="white", edgecolor=color, linewidth=1.6,
+                       zorder=3, label=f"{host_of(p)}: CPU" if j == 0 or f"{host_of(p)}: CPU" not in ax.get_legend_handles_labels()[1] else None)
+            ax.scatter([x], [fnum(rows[d], "gpu_train_ms") / 1000], s=40, color=color, marker="^", edgecolor="white",
+                       linewidth=1, zorder=3,
+                       label=f"{host_of(p)}: GPU" if f"{host_of(p)}: GPU" not in ax.get_legend_handles_labels()[1] else None)
+    ax.set_yscale("log")
+    ax.set_ylabel("train time (s, log scale; gini, fully grown)")
+    ds_ticks(ax, names)
+    ax.legend(ncol=4, loc="lower center", bbox_to_anchor=(0.5, 1.0))
+    ax.set_title("CPU vs GPU training time across machines (hollow = CPU, filled = GPU)", pad=28)
+    save(fig, "gpu_machines")
+
+
+def fig_gpu():
+    paths = gpu_files()
+    for p in paths:
+        fig_gpu_speedup(p)
+        fig_gpu_breakdown(p)
+        fig_gpu_scaling(p)
+    fig_gpu_machines(paths)
+
+
 def main():
-    for f in (fig_cv_accuracy, fig_tree_size, fig_depth, fig_scaling, fig_compare, fig_before_after):
+    for f in (fig_cv_accuracy, fig_tree_size, fig_depth, fig_scaling, fig_compare, fig_before_after, fig_gpu):
         f()
 
 

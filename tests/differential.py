@@ -13,7 +13,7 @@ It also requires a zero exit code and no sanitizer output.
 Each trial is reproducible from (seed, trial). Failures are saved to
 tests/failures/seed<S>_trial<T>_<metric>/.
 
-usage: differential.py [--bin ./dtree] [--trials 500] [--seed 1] [--jobs N] [--only T]
+usage: differential.py [--bin ./dtree] [--trials 500] [--seed 1] [--jobs N] [--only T] [--extra-args "..."]
 """
 import argparse
 import os
@@ -171,7 +171,7 @@ def compare_root(cpp_lines, ref_lines):
 
 
 def run_trial(args):
-    binary, seed, trial = args
+    binary, seed, trial, extra_args = args
     rng = random.Random(f"{seed}:{trial}")
     header, train, test, params = generate(rng)
     failures = []
@@ -188,7 +188,7 @@ def run_trial(args):
         for metric in METRICS:
             pred = os.path.join(tmp, f"pred_{metric}.csv")
             cmd = [binary, "--train", tr, "--test", te, "--metric", metric, "--print-tree",
-                   "--show-root-scores", "--predictions", pred] + extra
+                   "--show-root-scores", "--predictions", pred] + extra + extra_args
             p = subprocess.run(cmd, capture_output=True, text=True)
             errs = []
             if p.returncode != 0:
@@ -200,7 +200,7 @@ def run_trial(args):
             try:
                 start = out.index(f"Decision tree (metric={metric})") + 1
                 end = next(i for i, ln in enumerate(out) if ln.startswith("SUMMARY"))
-                cpp_tree = out[start:end]
+                cpp_tree = [ln for ln in out[start:end] if not ln.startswith("GPU name=")]  # dtree_cuda info line
             except (ValueError, StopIteration):
                 cpp_tree = []
                 errs.append("could not find tree in dtree output")
@@ -253,10 +253,11 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     ap.add_argument("--only", type=int, help="run a single trial number")
+    ap.add_argument("--extra-args", default="", help="extra arguments for the binary (e.g. --gpu-min-rows 1)")
     a = ap.parse_args()
     binary = os.path.abspath(a.bin)
     trials = [a.only] if a.only is not None else range(a.trials)
-    jobs = [(binary, a.seed, t) for t in trials]
+    jobs = [(binary, a.seed, t, a.extra_args.split()) for t in trials]
 
     all_failures, n_rows = [], []
     cover = {k: 0 for k in COVER_KEYS}
@@ -267,7 +268,7 @@ def main():
             for k, v in stats["cover"].items():
                 cover[k] += int(v)
     total = len(jobs) * len(METRICS)
-    print(f"differential: bin={a.bin} seed={a.seed} trials={len(jobs)} comparisons={total} "
+    print(f"differential: bin={a.bin}{' ' + a.extra_args if a.extra_args else ''} seed={a.seed} trials={len(jobs)} comparisons={total} "
           f"rows={min(n_rows)}-{max(n_rows)} failures={len(all_failures)}")
     print("  coverage: " + ", ".join(f"{k}={v}" for k, v in cover.items()))
     for trial, metric, errs, d in all_failures[:20]:

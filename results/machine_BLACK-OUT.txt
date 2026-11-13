@@ -1,0 +1,11 @@
+date:          2026-11-13 04:41:24 EST
+hostname:      BLACK-OUT
+cpu:           Intel(R) Core(TM) i7-14700K  (28 logical CPUs; benchmarks are serial, dtree single-threaded)
+ram:           15.6 GiB
+os:            Ubuntu 26.04 LTS  kernel 6.18.58.1-microsoft-standard-WSL2  arch x86_64
+gpu:           GPU name="NVIDIA GeForce RTX 4070" cc=8.9 mem_total_mb=12282 mem_free_mb=11090
+cuda (nvcc):   Build cuda_12.4.r12.4/compiler.34097967_0
+driver:        610.88
+g++:           g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0  (host code of both builds)
+nvcc host cc:  NVCC_HOST = $(shell scripts/find_nvcc_host.sh $(NVCC))
+dtree commit:  adb5223

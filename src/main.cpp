@@ -15,8 +15,15 @@
 #include "dataset.h"
 #include "metrics.h"
 #include "tree.h"
+#ifdef DTREE_CUDA
+#include "gpu.h"
+#endif
 
 namespace {
+
+// Nodes with fewer rows than this are grown on the CPU in the hybrid (GPU) build.
+// Chosen by measurement; see README "GPU build".
+constexpr int32_t kDefaultGpuMinRows = 512;
 
 void usage(std::FILE* f) {
     std::fprintf(f,
@@ -25,7 +32,16 @@ void usage(std::FILE* f) {
         "             [--categorical col1,col2,...] [--print-tree] [--show-root-scores]\n"
         "             [--predictions out.csv]\n"
         "       dtree --train data.csv --describe [--label-col ..] [--categorical ..]\n"
-        "             (print the inferred schema and exit)\n");
+        "             (print the inferred schema and exit)\n"
+#ifdef DTREE_CUDA
+        "GPU build: [--gpu-mem-mb N|min] (device memory budget; default half the free memory;\n"
+        "           'min' = smallest that works) [--gpu-min-rows N] (smaller nodes grow on the CPU;\n"
+        "           default %d)\n", kDefaultGpuMinRows
+#else
+        "testing:  [--levelwise [--gpu-min-rows N] [--levelwise-batch N]] grows the tree with the\n"
+        "          hybrid level-wise driver and CPU histograms (the GPU build's code path)\n"
+#endif
+    );
 }
 
 std::vector<std::string> split_commas(const std::string& s) {
@@ -153,6 +169,13 @@ int main(int argc, char** argv) {
     LoadOptions lopts;
     TreeParams params;
     bool have_metric = false, print_tree = false, root_scores = false, describe = false;
+    int32_t gpu_min_rows = kDefaultGpuMinRows;
+#ifdef DTREE_CUDA
+    int64_t gpu_mem_mb = 0;
+#else
+    bool levelwise = false;
+    int32_t levelwise_batch = 1 << 30;
+#endif
 
     try {
         for (int i = 1; i < argc; ++i) {
@@ -178,6 +201,18 @@ int main(int argc, char** argv) {
             else if (a == "--describe") describe = true;
             else if (a == "--show-root-scores") root_scores = true;
             else if (a == "--predictions") pred_path = need("--predictions");
+            else if (a == "--gpu-min-rows") gpu_min_rows = parse_int("--gpu-min-rows", need("--gpu-min-rows"));
+#ifdef DTREE_CUDA
+            else if (a == "--gpu-mem-mb") {
+                const char* v = need("--gpu-mem-mb");
+                gpu_mem_mb = std::strcmp(v, "min") == 0 ? -1 : parse_int("--gpu-mem-mb", v);
+                if (gpu_mem_mb == 0 || gpu_mem_mb < -1) throw std::runtime_error("--gpu-mem-mb must be > 0 or 'min'");
+            }
+#else
+            else if (a == "--levelwise") levelwise = true;
+            else if (a == "--levelwise-batch") levelwise_batch = parse_int("--levelwise-batch", need("--levelwise-batch"));
+            else if (a == "--gpu-mem-mb") throw std::runtime_error("--gpu-mem-mb is only available in dtree_cuda");
+#endif
             else if (a == "-h" || a == "--help") { usage(stdout); return 0; }
             else throw std::runtime_error("unknown option: " + a);
         }
@@ -187,6 +222,7 @@ int main(int argc, char** argv) {
         }
         if (params.max_depth < -1) throw std::runtime_error("--max-depth must be >= 0");
         if (params.min_samples_split < 2) throw std::runtime_error("--min-samples-split must be >= 2");
+        if (gpu_min_rows < 1) throw std::runtime_error("--gpu-min-rows must be >= 1");
 
         // load_ms covers parsing and encoding the training file and the test file (if given).
         auto t_load = std::chrono::steady_clock::now();
@@ -216,20 +252,58 @@ int main(int argc, char** argv) {
 
         if (root_scores) show_root_scores(train, schema, params);
 
-        auto t0 = std::chrono::steady_clock::now();
         DecisionTree tree;
-        tree.fit(train, schema, params);
-        const double train_ms = ms_since(t0);
+        std::vector<int32_t> train_pred, test_pred;
+        double train_ms = 0, predict_ms = 0, predict_test_ms = 0;
+#ifdef DTREE_CUDA
+        // gpu_init_ms: context creation. transfer_ms: building and uploading the training
+        // codes/labels (excluded from train_ms). train_ms: everything else in training:
+        // rank precomputation, level-wise growth, CPU small-node subtrees.
+        GpuContext ctx(gpu_mem_mb);
+        GpuHistStats gst;
+        LevelwiseStats lst;
+        double rank_ms = 0;
+        {
+            auto t0 = std::chrono::steady_clock::now();
+            auto t_rank = std::chrono::steady_clock::now();
+            SplitFinder finder(train, schema, params);
+            rank_ms = ms_since(t_rank);
+            {
+                std::unique_ptr<NodeHistogrammer> hist = make_gpu_histogrammer(ctx, train, finder, gpu_min_rows, &gst);
+                tree.fit_levelwise(train, schema, params, finder, *hist, gpu_min_rows, &lst);
+            }  // device training buffers released here
+            train_ms = ms_since(t0) - gst.transfer_ms;
+        }
+        // predict_ms: GPU prediction of the training set plus the test set, including the
+        // uploads of the rows and the tree; predict_test_ms: the test set alone.
+        double ms = 0;
+        train_pred = gpu_predict(ctx, tree, train, &ms);
+        predict_ms += ms;
+        if (have_test) {
+            test_pred = gpu_predict(ctx, tree, test, &ms);
+            predict_ms += ms;
+            predict_test_ms = ms;
+        }
+#else
+        auto t0 = std::chrono::steady_clock::now();
+        if (levelwise) {
+            SplitFinder finder(train, schema, params);
+            CpuHistogrammer hist(train, finder, levelwise_batch);
+            tree.fit_levelwise(train, schema, params, finder, hist, gpu_min_rows, nullptr);
+        } else {
+            tree.fit(train, schema, params);
+        }
+        train_ms = ms_since(t0);
 
         // predict_ms covers predicting the training set plus the test set (if given);
         // predict_test_ms is the test set alone (NA without --test).
         t0 = std::chrono::steady_clock::now();
-        std::vector<int32_t> train_pred = tree.predict(train);
-        std::vector<int32_t> test_pred;
+        train_pred = tree.predict(train);
         auto t_test = std::chrono::steady_clock::now();
         if (have_test) test_pred = tree.predict(test);
-        const double predict_test_ms = ms_since(t_test);
-        const double predict_ms = ms_since(t0);
+        predict_test_ms = ms_since(t_test);
+        predict_ms = ms_since(t0);
+#endif
 
         if (print_tree) {
             std::cout << "Decision tree (metric=" << metric_name(params.metric) << ")\n";
@@ -244,13 +318,33 @@ int main(int argc, char** argv) {
         char test_acc[32] = "NA", test_ms[32] = "NA";
         if (have_test) std::snprintf(test_ms, sizeof test_ms, "%.3f", predict_test_ms);
         if (have_test) std::snprintf(test_acc, sizeof test_acc, "%.6f", accuracy(test_pred, test.labels));
+#ifdef DTREE_CUDA
+        const GpuInfo& gi = ctx.info();
+        std::printf("GPU name=\"%s\" cc=%d.%d mem_total_mb=%.0f mem_free_mb=%.0f\n", gi.name.c_str(), gi.cc_major,
+                    gi.cc_minor, gi.total_bytes / 1048576.0, gi.free_bytes / 1048576.0);
+#endif
         std::printf("SUMMARY metric=%s train_rows=%zu attributes=%zu nodes=%zu leaves=%zu depth=%d "
-                    "train_acc=%.6f test_acc=%s load_ms=%.3f train_ms=%.3f predict_ms=%.3f predict_test_ms=%s peak_rss_kb=%ld\n",
+                    "train_acc=%.6f test_acc=%s load_ms=%.3f train_ms=%.3f predict_ms=%.3f predict_test_ms=%s peak_rss_kb=%ld",
                     metric_name(params.metric), train.n_rows, schema.attrs.size(), tree.num_nodes(),
                     tree.num_leaves(), tree.depth(), accuracy(train_pred, train.labels), test_acc, load_ms, train_ms,
                     predict_ms, test_ms, peak_rss_kb());
+#ifdef DTREE_CUDA
+        // train_ms = cpu_rank_ms + hist_ms + cpu_score_ms + cpu_small_ms + cpu_other_ms, where
+        // hist_ms = hist_kernel_ms + hist_d2h_ms + idx_h2d_ms + hist_other_ms (memset, launch/sync).
+        const double hist_other = lst.hist_ms - gst.kernel_ms - gst.d2h_ms - gst.idx_h2d_ms;
+        const double cpu_other = train_ms - rank_ms - lst.hist_ms - lst.score_ms - lst.small_ms;
+        std::printf(" gpu_init_ms=%.3f transfer_ms=%.3f cpu_rank_ms=%.3f hist_ms=%.3f hist_kernel_ms=%.3f "
+                    "hist_d2h_ms=%.3f idx_h2d_ms=%.3f hist_other_ms=%.3f cpu_score_ms=%.3f cpu_small_ms=%.3f "
+                    "cpu_other_ms=%.3f levels=%ld batches=%ld gpu_nodes=%ld cpu_subtrees=%ld gpu_min_rows=%d "
+                    "gpu_mem_budget_mb=%.1f gpu_peak_mb=%.1f code_bytes=%zu",
+                    ctx.init_ms(), gst.transfer_ms, rank_ms, lst.hist_ms, gst.kernel_ms, gst.d2h_ms, gst.idx_h2d_ms,
+                    hist_other, lst.score_ms, lst.small_ms, cpu_other, lst.levels, lst.batches, lst.gpu_nodes,
+                    lst.small_subtrees, gpu_min_rows, ctx.budget_bytes() / 1048576.0, ctx.peak_bytes() / 1048576.0,
+                    gst.code_bytes);
+#endif
+        std::printf("\n");
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "dtree: error: %s\n", e.what());
+        std::fprintf(stderr, "dtree: error: %s\n", e.what());  // same prefix in both builds
         return 1;
     }
     return 0;

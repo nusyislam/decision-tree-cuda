@@ -1,6 +1,7 @@
 #include "tree.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <ostream>
@@ -157,6 +158,7 @@ SplitFinder::SplitFinder(const Dataset& d, const Schema& s, const TreeParams& p)
     }
     bin_size_.assign(max_bins, 0);
     bin_counts_.assign(max_bins * k_, 0);
+    hsize_.assign(std::max(max_bins + 1, max_cats), 0);  // evaluate_hist: per-bin sizes (continuous + missing, or categories)
     touched_.reserve(max_bins);
     cat_counts_.assign(max_cats * k_, 0);
     cat_sizes_.assign(max_cats, 0);
@@ -164,24 +166,70 @@ SplitFinder::SplitFinder(const Dataset& d, const Schema& s, const TreeParams& p)
     left_.assign(k_, 0);
     total_.assign(k_, 0);
     buf_.assign(2 * static_cast<size_t>(k_), 0);
+
+    // Histogram layout for the level-wise / GPU path.
+    layout_.k = k_;
+    layout_.per_node = 0;
+    for (const AttrInfo& a : s.attrs) {
+        const int32_t bins = a.type == AttrType::Continuous
+                                 ? static_cast<int32_t>(distinct_[a.col].size()) + 1  // + missing bin
+                                 : static_cast<int32_t>(std::max<size_t>(a.categories.size(), 1));
+        layout_.bins.push_back(bins);
+        layout_.offset.push_back(layout_.per_node);
+        layout_.per_node += static_cast<int64_t>(bins) * k_;
+    }
+}
+
+int32_t SplitFinder::bin_code(int32_t attr, size_t row) const {
+    const AttrInfo& a = s_.attrs[attr];
+    if (a.type == AttrType::Continuous) {
+        const int32_t q = rank_[static_cast<size_t>(a.col) * d_.n_rows + row];
+        return q < 0 ? static_cast<int32_t>(distinct_[a.col].size()) : q;
+    }
+    return d_.cat[static_cast<size_t>(a.col) * d_.n_rows + row];
 }
 
 SplitCandidate SplitFinder::evaluate(const int32_t* rows, int32_t n, int32_t attr, const std::vector<int32_t>& counts) {
     const double parent_imp = impurity(p_.metric, counts.data(), k_, n);
     const AttrInfo& a = s_.attrs[attr];
     if (a.type == AttrType::Continuous) return eval_continuous(rows, n, attr, parent_imp);
-    if (p_.metric == Metric::Gini) return eval_subset(rows, n, attr, parent_imp);
-    return eval_multiway(rows, n, attr, parent_imp);
+    category_counts(rows, n, a);
+    if (p_.metric == Metric::Gini) return score_subset(attr, cat_counts_.data(), cat_sizes_.data(), n, parent_imp);
+    return score_multiway(attr, cat_counts_.data(), cat_sizes_.data(), n, parent_imp);
+}
+
+SplitCandidate SplitFinder::evaluate_hist(int32_t attr, const int32_t* h, int32_t n, const std::vector<int32_t>& counts) {
+    const int k = k_;
+    const double parent_imp = impurity(p_.metric, counts.data(), k, n);
+    const AttrInfo& a = s_.attrs[attr];
+    const int32_t bins = layout_.bins[attr];
+    if (a.type == AttrType::Continuous) {
+        const int32_t D = bins - 1;  // last bin = missing
+        touched_.clear();
+        for (int32_t q = 0; q < D; ++q) {
+            int32_t sz = 0;
+            for (int c = 0; c < k; ++c) sz += h[static_cast<size_t>(q) * k + c];
+            hsize_[q] = sz;
+            if (sz) touched_.push_back(q);  // ascending by construction
+        }
+        const int32_t* miss = h + static_cast<size_t>(D) * k;
+        int32_t n_miss = 0;
+        for (int c = 0; c < k; ++c) n_miss += miss[c];
+        return scan_continuous(attr, n, n_miss, miss, h, hsize_.data(), parent_imp);
+    }
+    for (int32_t v = 0; v < bins; ++v) {
+        int32_t sz = 0;
+        for (int c = 0; c < k; ++c) sz += h[static_cast<size_t>(v) * k + c];
+        hsize_[v] = sz;
+    }
+    if (p_.metric == Metric::Gini) return score_subset(attr, h, hsize_.data(), n, parent_imp);
+    return score_multiway(attr, h, hsize_.data(), n, parent_imp);
 }
 
 // ---- continuous: binary split A <= t, thresholds at midpoints of adjacent distinct values ----
 SplitCandidate SplitFinder::eval_continuous(const int32_t* rows, int32_t n, int32_t attr, double parent_imp) {
     const int k = k_;
-    const Metric m = p_.metric;
     const AttrInfo& a = s_.attrs[attr];
-    SplitCandidate best;
-    best.attr = attr;
-    best.kind = SplitKind::Threshold;
     const int32_t* rk = rank_.data() + static_cast<size_t>(a.col) * d_.n_rows;
     const std::vector<double>& dv = distinct_[a.col];
     const int32_t* lab = d_.labels.data();
@@ -207,32 +255,52 @@ SplitCandidate SplitFinder::eval_continuous(const int32_t* rows, int32_t n, int3
                 if (bin_size_[q]) touched_.push_back(q);
         }
     }
-    const int32_t n_known = n - n_miss;
+    SplitCandidate best = scan_continuous(attr, n, n_miss, miss_.data(), bin_counts_.data(), bin_size_.data(), parent_imp);
+    // Reset only the bins this node touched.
+    for (int32_t q : touched_) {
+        bin_size_[q] = 0;
+        std::fill_n(bin_counts_.begin() + static_cast<size_t>(q) * k, k, 0);
+    }
+    return best;
+}
 
-    if (n_known >= 2 && mt >= 2) {
+// Shared by the CPU (sparse) and histogram (dense) paths. touched_ holds the
+// non-empty ranks in ascending order; counts[q*k + c] / sizes[q] are per-rank class
+// counts / sizes; miss[c] the missing-value class counts.
+SplitCandidate SplitFinder::scan_continuous(int32_t attr, int32_t n, int32_t n_miss, const int32_t* miss,
+                                            const int32_t* counts, const int32_t* sizes, double parent_imp) {
+    const int k = k_;
+    const Metric m = p_.metric;
+    const AttrInfo& a = s_.attrs[attr];
+    const std::vector<double>& dv = distinct_[a.col];
+    SplitCandidate best;
+    best.attr = attr;
+    best.kind = SplitKind::Threshold;
+    const int32_t n_known = n - n_miss;
+    if (n_known >= 2 && touched_.size() >= 2) {
         std::fill(total_.begin(), total_.end(), 0);
         std::fill(left_.begin(), left_.end(), 0);
         for (int32_t q : touched_)
-            for (int c = 0; c < k; ++c) total_[c] += bin_counts_[static_cast<size_t>(q) * k + c];
-        int32_t sizes[2];
+            for (int c = 0; c < k; ++c) total_[c] += counts[static_cast<size_t>(q) * k + c];
+        int32_t bsizes[2];
         int32_t nl = 0;
         for (size_t j = 0; j + 1 < touched_.size(); ++j) {
             const int32_t q = touched_[j];
-            for (int c = 0; c < k; ++c) left_[c] += bin_counts_[static_cast<size_t>(q) * k + c];
-            nl += bin_size_[q];
+            for (int c = 0; c < k; ++c) left_[c] += counts[static_cast<size_t>(q) * k + c];
+            nl += sizes[q];
             const int32_t nr = n_known - nl;
             // Rows with a missing value are sent to the larger branch (ties -> left).
             const bool miss_left = nl >= nr;
             for (int c = 0; c < k; ++c) {
-                buf_[c] = left_[c] + (miss_left ? miss_[c] : 0);
-                buf_[k + c] = total_[c] - left_[c] + (miss_left ? 0 : miss_[c]);
+                buf_[c] = left_[c] + (miss_left ? miss[c] : 0);
+                buf_[k + c] = total_[c] - left_[c] + (miss_left ? 0 : miss[c]);
             }
-            sizes[0] = nl + (miss_left ? n_miss : 0);
-            sizes[1] = nr + (miss_left ? 0 : n_miss);
+            bsizes[0] = nl + (miss_left ? n_miss : 0);
+            bsizes[1] = nr + (miss_left ? 0 : n_miss);
             // Under gainratio the threshold is chosen by information gain (C4.5); the
             // ratio is computed afterwards, at the chosen threshold only.
             PartitionScore ps = score_partition(m == Metric::GainRatio ? Metric::Gain : m, parent_imp,
-                                                buf_.data(), sizes, 2, k, n);
+                                                buf_.data(), bsizes, 2, k, n);
             if (!ps.valid) continue;
             if (!best.valid || ps.score > best.score + kEps) {
                 double lo = dv[q], hi = dv[touched_[j + 1]];
@@ -248,11 +316,6 @@ SplitCandidate SplitFinder::eval_continuous(const int32_t* rows, int32_t n, int3
             }
         }
     }
-    // Reset only the bins this node touched.
-    for (int32_t q : touched_) {
-        bin_size_[q] = 0;
-        std::fill_n(bin_counts_.begin() + static_cast<size_t>(q) * k, k, 0);
-    }
     if (best.valid && m == Metric::GainRatio) {
         if (best.split_info < 1e-12) best.valid = false;  // cannot happen for a 2-way split; guard anyway
         else best.score = best.gain / best.split_info;
@@ -261,8 +324,8 @@ SplitCandidate SplitFinder::eval_continuous(const int32_t* rows, int32_t n, int3
 }
 
 // Per-category class counts over `rows` into cat_counts_ / cat_sizes_ (indexed by
-// category id, all ids of the attribute); returns the ids present, ascending.
-std::vector<int32_t> SplitFinder::category_counts(const int32_t* rows, int32_t n, const AttrInfo& a) {
+// category id, all ids of the attribute).
+void SplitFinder::category_counts(const int32_t* rows, int32_t n, const AttrInfo& a) {
     const int k = k_;
     const int32_t nv = static_cast<int32_t>(a.categories.size());
     std::fill_n(cat_counts_.begin(), static_cast<size_t>(nv) * k, 0);
@@ -274,23 +337,20 @@ std::vector<int32_t> SplitFinder::category_counts(const int32_t* rows, int32_t n
         ++cat_counts_[static_cast<size_t>(v) * k + lab[r]];
         ++cat_sizes_[v];
     }
-    std::vector<int32_t> present;
-    for (int32_t v = 0; v < nv; ++v)
-        if (cat_sizes_[v] > 0) present.push_back(v);
-    return present;
 }
 
 // ---- categorical multiway split (gain, gainratio) ----
-SplitCandidate SplitFinder::eval_multiway(const int32_t* rows, int32_t n, int32_t attr, double parent_imp) {
+SplitCandidate SplitFinder::score_multiway(int32_t attr, const int32_t* counts, const int32_t* sizes, int32_t n,
+                                           double parent_imp) {
     const AttrInfo& a = s_.attrs[attr];
+    const int32_t nv = static_cast<int32_t>(a.categories.size());
     SplitCandidate best;
     best.attr = attr;
     best.kind = SplitKind::Multiway;
-    std::vector<int32_t> present = category_counts(rows, n, a);
-    best.branch_vals = present;
-    if (present.size() < 2) return best;  // one value only: no split possible
-    PartitionScore ps = score_partition(p_.metric, parent_imp, cat_counts_.data(), cat_sizes_.data(),
-                                        static_cast<int>(a.categories.size()), k_, n);
+    for (int32_t v = 0; v < nv; ++v)
+        if (sizes[v] > 0) best.branch_vals.push_back(v);
+    if (best.branch_vals.size() < 2) return best;  // one value only: no split possible
+    PartitionScore ps = score_partition(p_.metric, parent_imp, counts, sizes, nv, k_, n);
     best.valid = ps.valid;
     best.score = ps.score;
     best.gain = ps.gain;
@@ -300,18 +360,20 @@ SplitCandidate SplitFinder::eval_multiway(const int32_t* rows, int32_t n, int32_
 }
 
 // ---- categorical binary subset split (gini) ----
-SplitCandidate SplitFinder::eval_subset(const int32_t* rows, int32_t n, int32_t attr, double parent_imp) {
+SplitCandidate SplitFinder::score_subset(int32_t attr, const int32_t* counts, const int32_t* sizes, int32_t n,
+                                         double parent_imp) {
     const int k = k_;
     const Metric m = p_.metric;
     const AttrInfo& a = s_.attrs[attr];
+    const int32_t nv = static_cast<int32_t>(a.categories.size());
     SplitCandidate best;
     best.attr = attr;
     best.kind = SplitKind::Subset;
-    std::vector<int32_t> present = category_counts(rows, n, a);
+    std::vector<int32_t> present;
+    for (int32_t v = 0; v < nv; ++v)
+        if (sizes[v] > 0) present.push_back(v);
     const int pv = static_cast<int>(present.size());
     if (pv < 2) return best;
-    const std::vector<int32_t>& counts = cat_counts_;
-    const std::vector<int32_t>& sizes = cat_sizes_;
 
     int32_t bsizes[2];
     std::vector<uint8_t> is_left(pv);
@@ -375,155 +437,256 @@ std::string describe_split(const Schema& s, const SplitCandidate& c) {
     }
 }
 
-void DecisionTree::fit(const Dataset& d, const Schema& s, const TreeParams& p) {
-    nodes_.clear();
+// ============================================================================ growth
+//
+// Rows live in one index array; a node owns the range [begin, end). Children are
+// formed by a stable partition of the parent's range (through a scratch buffer), so
+// no per-node row vectors are allocated. The split chosen for a node depends only on
+// its set of rows, its depth and the categorical attributes already used on its
+// path -- never on the order in which nodes are processed. That is what lets the
+// level-wise (GPU) driver reproduce the depth-first tree exactly; only the internal
+// node numbering differs, and nothing printed or predicted depends on it.
+
+bool DecisionTree::init_node(const Dataset& d, const TreeParams& p, int k, int32_t node, const int32_t* rows,
+                             int32_t nrows) {
+    Node& nd = nodes_[node];
+    nd.n = nrows;
+    nd.counts.assign(k, 0);
+    for (int32_t i = 0; i < nrows; ++i) ++nd.counts[d.labels[rows[i]]];
+    nd.majority = majority_class(nd.counts);
+    // Stopping rules. Returns true if the node stays a leaf.
+    for (int c = 0; c < k; ++c) if (nd.counts[c] == nd.n) return true;  // pure
+    if (nd.n == 0) return true;
+    if (p.max_depth >= 0 && nd.depth >= p.max_depth) return true;
+    if (nd.n < p.min_samples_split) return true;
+    return false;
+}
+
+bool DecisionTree::choose_split(const TreeParams& p, std::vector<SplitCandidate>& cands, SplitCandidate& best) {
+    const int bi = select_best(cands, p.metric, nullptr);
+    if (bi < 0) return false;                  // no attributes left / no valid split
+    best = std::move(cands[bi]);
+    return best.score > kEps;                  // else: no improvement
+}
+
+void DecisionTree::apply_split(const Dataset& d, const Schema& s, Scratch& sc, const Work& w, SplitCandidate& best,
+                               std::vector<Work>& children) {
+    const int32_t node = w.node;
+    const int32_t nrows = w.end - w.begin;
+    const AttrInfo& a = s.attrs[best.attr];
+    const int32_t child_depth = nodes_[node].depth + 1;
+    std::vector<uint8_t> child_used = w.used;
+    std::vector<int32_t> child_idx, child_begin;
+    int32_t* seg = sc.idx.data() + w.begin;
+    int32_t* out = sc.tmp.data() + w.begin;
+
+    if (best.kind == SplitKind::Threshold || best.kind == SplitKind::Subset) {
+        std::vector<uint8_t> in_left;
+        int32_t nl = 0;
+        auto distribute = [&](auto goes_left) {
+            for (int32_t i = 0; i < nrows; ++i) if (goes_left(seg[i])) out[nl++] = seg[i];
+            int32_t j = nl;
+            for (int32_t i = 0; i < nrows; ++i) if (!goes_left(seg[i])) out[j++] = seg[i];
+        };
+        if (best.kind == SplitKind::Threshold) {
+            const double* col = d.cont_col(a.col);
+            const double t = best.threshold;
+            const bool dl = best.default_left;
+            distribute([&](int32_t r) { double v = col[r]; return std::isnan(v) ? dl : (v <= t); });
+        } else {
+            in_left.assign(a.categories.size(), best.default_left ? 1 : 0);
+            for (int32_t v : best.left_vals) in_left[v] = 1;
+            for (int32_t v : best.right_vals) in_left[v] = 0;
+            const int32_t* col = d.cat_col(a.col);
+            distribute([&](int32_t r) { return in_left[col[r]] != 0; });
+        }
+        std::copy(out, out + nrows, seg);
+        const int32_t l = static_cast<int32_t>(nodes_.size());
+        nodes_.emplace_back();
+        nodes_.emplace_back();
+        Node& me = nodes_[node];  // re-fetch after growth
+        me.left = l;
+        me.right = l + 1;
+        me.in_left = std::move(in_left);
+        me.left_vals = best.left_vals;
+        me.right_vals = best.right_vals;
+        child_idx = {l, l + 1};
+        child_begin = {w.begin, w.begin + nl, w.end};
+    } else {  // Multiway
+        child_used[best.attr] = 1;
+        const int32_t nv = static_cast<int32_t>(a.categories.size());
+        std::vector<int32_t> child_of_value(nv, -1);
+        std::vector<int32_t> branch_child;
+        for (int32_t v : best.branch_vals) {
+            child_of_value[v] = static_cast<int32_t>(nodes_.size());
+            branch_child.push_back(child_of_value[v]);
+            child_idx.push_back(child_of_value[v]);
+            nodes_.emplace_back();
+        }
+        // Stable counting distribution of the rows into the branches.
+        const int32_t nb = static_cast<int32_t>(child_idx.size());
+        const int32_t first = child_idx.front();
+        const int32_t* col = d.cat_col(a.col);
+        sc.bucket.assign(nb + 1, 0);
+        for (int32_t i = 0; i < nrows; ++i) ++sc.bucket[child_of_value[col[seg[i]]] - first + 1];
+        for (int32_t b = 0; b < nb; ++b) sc.bucket[b + 1] += sc.bucket[b];
+        child_begin.resize(nb + 1);
+        for (int32_t b = 0; b <= nb; ++b) child_begin[b] = w.begin + sc.bucket[b];
+        for (int32_t i = 0; i < nrows; ++i) out[sc.bucket[child_of_value[col[seg[i]]] - first]++] = seg[i];
+        std::copy(out, out + nrows, seg);
+        Node& me = nodes_[node];
+        me.child_of_value = std::move(child_of_value);
+        me.branch_vals = best.branch_vals;
+        me.branch_child = std::move(branch_child);
+    }
+    Node& me = nodes_[node];
+    me.kind = best.kind;
+    me.attr = best.attr;
+    me.col = a.col;
+    me.score = best.score;
+    me.threshold = best.threshold;
+    me.default_left = best.default_left;
+
+    // Children in branch order.
+    for (size_t i = 0; i < child_idx.size(); ++i) {
+        nodes_[child_idx[i]].depth = child_depth;
+        children.push_back(Work{child_idx[i], child_begin[i], child_begin[i + 1], child_used});
+    }
+}
+
+void DecisionTree::grow_subtree(const Dataset& d, const Schema& s, const TreeParams& p, SplitFinder& finder,
+                                Scratch& sc, Work root) {
     const int k = s.num_classes();
     const int32_t n_attrs = static_cast<int32_t>(s.attrs.size());
-    SplitFinder finder(d, s, p);
-
-    // All rows live in one index array; a node owns the range [begin, end). Children
-    // are formed by a stable in-place partition of the parent's range (through `tmp`),
-    // so rows keep ascending order and no per-node row vectors are allocated.
-    std::vector<int32_t> idx(d.n_rows), tmp(d.n_rows);
-    for (size_t r = 0; r < d.n_rows; ++r) idx[r] = static_cast<int32_t>(r);
-
-    struct Work {
-        int32_t node;
-        int32_t begin, end;
-        std::vector<uint8_t> used;  // categorical attributes already used by a multiway split on this path
-    };
     std::vector<Work> stack;
-    {
-        Work root;
-        root.node = 0;
-        root.begin = 0;
-        root.end = static_cast<int32_t>(d.n_rows);
-        root.used.assign(n_attrs, 0);
-        nodes_.emplace_back();
-        nodes_[0].depth = 0;
-        stack.push_back(std::move(root));
-    }
-    std::vector<SplitCandidate> cands;
-    std::vector<int32_t> bucket;
-
+    stack.push_back(std::move(root));
+    std::vector<Work> children;
     while (!stack.empty()) {
         Work w = std::move(stack.back());
         stack.pop_back();
-        const int32_t node = w.node;
-        const int32_t* rows = idx.data() + w.begin;
+        const int32_t* rows = sc.idx.data() + w.begin;
         const int32_t nrows = w.end - w.begin;
-        {
-            Node& nd = nodes_[node];
-            nd.n = nrows;
-            nd.counts.assign(k, 0);
-            for (int32_t i = 0; i < nrows; ++i) ++nd.counts[d.labels[rows[i]]];
-            nd.majority = majority_class(nd.counts);
-        }
-        const Node& nd = nodes_[node];
+        if (init_node(d, p, k, w.node, rows, nrows)) continue;
+        sc.cands.clear();
+        for (int32_t a = 0; a < n_attrs; ++a)
+            if (!w.used[a]) sc.cands.push_back(finder.evaluate(rows, nrows, a, nodes_[w.node].counts));
+        SplitCandidate best;
+        if (!choose_split(p, sc.cands, best)) continue;
+        children.clear();
+        apply_split(d, s, sc, w, best, children);
+        // Push in reverse so children are processed in order (deterministic DFS).
+        for (size_t i = children.size(); i-- > 0;) stack.push_back(std::move(children[i]));
+    }
+}
 
-        // Stopping rules.
-        bool pure = false;
-        for (int c = 0; c < k; ++c) if (nd.counts[c] == nd.n) pure = true;
-        if (pure || nd.n == 0) continue;
-        if (p.max_depth >= 0 && nd.depth >= p.max_depth) continue;
-        if (nd.n < p.min_samples_split) continue;
+DecisionTree::Work DecisionTree::start(const Dataset& d, const Schema& s, Scratch& sc) {
+    nodes_.clear();
+    sc.idx.resize(d.n_rows);
+    sc.tmp.resize(d.n_rows);
+    for (size_t r = 0; r < d.n_rows; ++r) sc.idx[r] = static_cast<int32_t>(r);
+    nodes_.emplace_back();
+    nodes_[0].depth = 0;
+    return Work{0, 0, static_cast<int32_t>(d.n_rows), std::vector<uint8_t>(s.attrs.size(), 0)};
+}
 
-        cands.clear();
-        for (int32_t a = 0; a < n_attrs; ++a) {
-            if (w.used[a]) continue;
-            cands.push_back(finder.evaluate(rows, nrows, a, nd.counts));
-        }
-        const int bi = select_best(cands, p.metric, nullptr);
-        if (bi < 0) continue;                         // no attributes left / no valid split
-        SplitCandidate best = std::move(cands[bi]);
-        if (best.score <= kEps) continue;             // no improvement
+void DecisionTree::fit(const Dataset& d, const Schema& s, const TreeParams& p) {
+    SplitFinder finder(d, s, p);
+    Scratch sc;
+    Work root = start(d, s, sc);
+    grow_subtree(d, s, p, finder, sc, std::move(root));
+}
 
-        // Turn the node into an internal node and partition its rows.
-        const AttrInfo& a = s.attrs[best.attr];
-        const int32_t child_depth = nd.depth + 1;
-        std::vector<uint8_t> child_used = w.used;
-        std::vector<int32_t> child_idx, child_begin;
-        int32_t* seg = idx.data() + w.begin;
-        int32_t* out = tmp.data() + w.begin;
+void DecisionTree::fit_levelwise(const Dataset& d, const Schema& s, const TreeParams& p, SplitFinder& finder,
+                                 NodeHistogrammer& hist, int32_t min_rows, LevelwiseStats* stats) {
+    using clk = std::chrono::steady_clock;
+    auto ms = [](clk::time_point t0) { return std::chrono::duration<double, std::milli>(clk::now() - t0).count(); };
+    LevelwiseStats st;
+    const int k = s.num_classes();
+    const int32_t n_attrs = static_cast<int32_t>(s.attrs.size());
+    const HistLayout& lay = finder.layout();
+    Scratch sc;
+    std::vector<Work> level, next, big;
+    level.push_back(start(d, s, sc));
+    std::vector<NodeRange> ranges;
 
-        if (best.kind == SplitKind::Threshold || best.kind == SplitKind::Subset) {
-            std::vector<uint8_t> in_left;
-            int32_t nl = 0;
-            auto distribute = [&](auto goes_left) {
-                for (int32_t i = 0; i < nrows; ++i) if (goes_left(seg[i])) out[nl++] = seg[i];
-                int32_t j = nl;
-                for (int32_t i = 0; i < nrows; ++i) if (!goes_left(seg[i])) out[j++] = seg[i];
-            };
-            if (best.kind == SplitKind::Threshold) {
-                const double* col = d.cont_col(a.col);
-                const double t = best.threshold;
-                const bool dl = best.default_left;
-                distribute([&](int32_t r) { double v = col[r]; return std::isnan(v) ? dl : (v <= t); });
-            } else {
-                in_left.assign(a.categories.size(), best.default_left ? 1 : 0);
-                for (int32_t v : best.left_vals) in_left[v] = 1;
-                for (int32_t v : best.right_vals) in_left[v] = 0;
-                const int32_t* col = d.cat_col(a.col);
-                distribute([&](int32_t r) { return in_left[col[r]] != 0; });
+    while (!level.empty()) {
+        ++st.levels;
+        next.clear();
+        big.clear();
+        // Small nodes: the whole subtree on the CPU (depth-first, same code as fit()).
+        auto t_small = clk::now();
+        for (Work& w : level) {
+            if (w.end - w.begin < min_rows) {
+                ++st.small_subtrees;
+                grow_subtree(d, s, p, finder, sc, std::move(w));
+            } else if (!init_node(d, p, k, w.node, sc.idx.data() + w.begin, w.end - w.begin)) {
+                big.push_back(std::move(w));
             }
-            std::copy(out, out + nrows, seg);
-            const int32_t l = static_cast<int32_t>(nodes_.size());
-            nodes_.emplace_back();
-            nodes_.emplace_back();
-            Node& me = nodes_[node];  // re-fetch after growth
-            me.left = l;
-            me.right = l + 1;
-            me.in_left = std::move(in_left);
-            me.left_vals = best.left_vals;
-            me.right_vals = best.right_vals;
-            child_idx = {l, l + 1};
-            child_begin = {w.begin, w.begin + nl, w.end};
-        } else {  // Multiway
-            child_used[best.attr] = 1;
-            const int32_t nv = static_cast<int32_t>(a.categories.size());
-            std::vector<int32_t> child_of_value(nv, -1);
-            std::vector<int32_t> branch_child;
-            for (int32_t v : best.branch_vals) {
-                child_of_value[v] = static_cast<int32_t>(nodes_.size());
-                branch_child.push_back(child_of_value[v]);
-                child_idx.push_back(child_of_value[v]);
-                nodes_.emplace_back();
-            }
-            // Stable counting distribution of the rows into the branches.
-            const int32_t nb = static_cast<int32_t>(child_idx.size());
-            const int32_t first = child_idx.front();
-            const int32_t* col = d.cat_col(a.col);
-            bucket.assign(nb + 1, 0);
-            for (int32_t i = 0; i < nrows; ++i) ++bucket[child_of_value[col[seg[i]]] - first + 1];
-            for (int32_t b = 0; b < nb; ++b) bucket[b + 1] += bucket[b];
-            child_begin.resize(nb + 1);
-            for (int32_t b = 0; b <= nb; ++b) child_begin[b] = w.begin + bucket[b];
-            for (int32_t i = 0; i < nrows; ++i) out[bucket[child_of_value[col[seg[i]]] - first]++] = seg[i];
-            std::copy(out, out + nrows, seg);
-            Node& me = nodes_[node];
-            me.child_of_value = std::move(child_of_value);
-            me.branch_vals = best.branch_vals;
-            me.branch_child = std::move(branch_child);
         }
-        Node& me = nodes_[node];
-        me.kind = best.kind;
-        me.attr = best.attr;
-        me.col = a.col;
-        me.score = best.score;
-        me.threshold = best.threshold;
-        me.default_left = best.default_left;
+        st.small_ms += ms(t_small);
+        if (big.empty()) break;
 
-        // Push children in reverse so they are processed in order (deterministic DFS).
-        for (size_t i = child_idx.size(); i-- > 0;) {
-            nodes_[child_idx[i]].depth = child_depth;
-            Work cw;
-            cw.node = child_idx[i];
-            cw.begin = child_begin[i];
-            cw.end = child_begin[i + 1];
-            cw.used = child_used;
-            stack.push_back(std::move(cw));
+        // Large nodes: histograms on the device, in batches that fit its memory budget.
+        auto t_h = clk::now();
+        hist.begin_level(sc.idx.data(), sc.idx.size());
+        st.hist_ms += ms(t_h);
+        const size_t batch = static_cast<size_t>(std::max<int32_t>(1, hist.max_batch_nodes()));
+        for (size_t b0 = 0; b0 < big.size(); b0 += batch) {
+            const size_t b1 = std::min(big.size(), b0 + batch);
+            ranges.clear();
+            for (size_t i = b0; i < b1; ++i) ranges.push_back(NodeRange{big[i].begin, big[i].end});
+            t_h = clk::now();
+            const int32_t* buffer = hist.build(ranges);
+            st.hist_ms += ms(t_h);
+            ++st.batches;
+            st.gpu_nodes += static_cast<long>(ranges.size());
+            for (size_t i = b0; i < b1; ++i) {
+                Work& w = big[i];
+                const int32_t nrows = w.end - w.begin;
+                const int32_t* h = buffer + (i - b0) * static_cast<size_t>(lay.per_node);
+                auto t_s = clk::now();
+                sc.cands.clear();
+                for (int32_t a = 0; a < n_attrs; ++a)
+                    if (!w.used[a])
+                        sc.cands.push_back(finder.evaluate_hist(a, h + lay.offset[a], nrows, nodes_[w.node].counts));
+                SplitCandidate best;
+                const bool split = choose_split(p, sc.cands, best);
+                st.score_ms += ms(t_s);
+                if (split) apply_split(d, s, sc, w, best, next);
+            }
+        }
+        level.swap(next);
+    }
+    if (stats) *stats = st;
+}
+
+// Reference histogrammer on the CPU: same layout and contract as the GPU one. Used
+// by `dtree --levelwise` to test the level-wise driver without a GPU.
+CpuHistogrammer::CpuHistogrammer(const Dataset& d, const SplitFinder& finder, int32_t max_batch)
+    : d_(d), layout_(finder.layout()), max_batch_(max_batch) {
+    const size_t n = d.n_rows, na = layout_.bins.size();
+    codes_.resize(n * na);
+    for (size_t a = 0; a < na; ++a)
+        for (size_t r = 0; r < n; ++r) codes_[a * n + r] = finder.bin_code(static_cast<int32_t>(a), r);
+}
+
+const int32_t* CpuHistogrammer::build(const std::vector<NodeRange>& nodes) {
+    const size_t n = d_.n_rows, na = layout_.bins.size();
+    const int k = layout_.k;
+    out_.assign(nodes.size() * static_cast<size_t>(layout_.per_node), 0);
+    int32_t* out = out_.data();
+    for (size_t j = 0; j < nodes.size(); ++j) {
+        int32_t* h = out + j * static_cast<size_t>(layout_.per_node);
+        for (size_t a = 0; a < na; ++a) {
+            const int32_t* code = codes_.data() + a * n;
+            int32_t* ha = h + layout_.offset[a];
+            for (int32_t i = nodes[j].begin; i < nodes[j].end; ++i) {
+                const int32_t r = idx_[i];
+                ++ha[static_cast<size_t>(code[r]) * k + d_.labels[r]];
+            }
         }
     }
+    return out;
 }
 
 int32_t DecisionTree::predict_row(const Dataset& d, size_t r) const {
