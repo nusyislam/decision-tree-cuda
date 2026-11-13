@@ -8,7 +8,7 @@ BINS     := ./dtree ./dtree_debug
 TRIALS   ?= 500
 SEED     ?= 1
 
-.PHONY: all test venv data clean
+.PHONY: all test venv data verify-baseline clean
 
 all: dtree dtree_debug
 
@@ -33,6 +33,10 @@ data: $(VENV)/.installed
 	bash scripts/download_data.sh
 	$(PY) scripts/preprocess.py
 	$(PY) scripts/make_splits.py
+
+# Byte-identical output vs the v0-baseline tag on every sanity configuration, plus timing.
+verify-baseline: dtree $(VENV)/.installed
+	$(PY) scripts/verify_baseline.py
 
 # Every suite runs against both binaries; all suites run even if one fails, and
 # the target fails at the end if any did.

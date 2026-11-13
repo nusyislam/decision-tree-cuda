@@ -5,10 +5,16 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <limits>
-#include <set>
 #include <sstream>
 #include <stdexcept>
+
+// The loader streams the file and never keeps a parsed copy of it in memory.
+// Peak memory is the encoded arrays plus a hash map of distinct category
+// strings per categorical column.
+//   load_training: pass 1 infers types and counts rows; pass 2 encodes.
+//   load_with_schema: pass 1 counts rows; pass 2 encodes.
 
 namespace {
 
@@ -19,62 +25,76 @@ std::string trim(const std::string& s) {
     return s.substr(b, e - b);
 }
 
-// Split one CSV line. Supports double-quoted fields with embedded commas and "" escapes.
-std::vector<std::string> split_csv_line(const std::string& line) {
-    std::vector<std::string> out;
-    std::string cur;
+bool is_blank(const std::string& s) {
+    for (char c : s)
+        if (c != ' ' && c != '\t' && c != '\r' && c != '\n') return false;
+    return true;
+}
+
+// Split one CSV line into `out` (reusing its strings' capacity). Supports
+// double-quoted fields with embedded commas and "" escapes; fields are trimmed.
+void split_csv_line(const std::string& line, std::vector<std::string>& out, size_t& nfields) {
+    nfields = 0;
+    auto next = [&]() -> std::string& {
+        if (nfields == out.size()) out.emplace_back();
+        std::string& f = out[nfields++];
+        f.clear();
+        return f;
+    };
+    std::string* cur = &next();
     bool in_quotes = false;
     for (size_t i = 0; i < line.size(); ++i) {
         char c = line[i];
         if (in_quotes) {
             if (c == '"') {
-                if (i + 1 < line.size() && line[i + 1] == '"') { cur += '"'; ++i; }
+                if (i + 1 < line.size() && line[i + 1] == '"') { *cur += '"'; ++i; }
                 else in_quotes = false;
             } else {
-                cur += c;
+                *cur += c;
             }
         } else if (c == '"') {
             in_quotes = true;
         } else if (c == ',') {
-            out.push_back(trim(cur));
-            cur.clear();
+            *cur = trim(*cur);
+            cur = &next();
         } else {
-            cur += c;
+            *cur += c;
         }
     }
-    out.push_back(trim(cur));
-    return out;
+    *cur = trim(*cur);
 }
 
-struct RawCsv {
-    std::vector<std::string> header;
-    std::vector<std::vector<std::string>> rows;
-};
-
-RawCsv read_csv(const std::string& path) {
+// Stream the records of a CSV file. `on_header` gets the header; `on_row` gets each
+// data row (fields, data row index). Throws on a field-count mismatch or empty file.
+void for_each_record(const std::string& path,
+                     const std::function<void(const std::vector<std::string>&)>& on_header,
+                     const std::function<void(const std::vector<std::string>&, size_t)>& on_row) {
     std::ifstream in(path);
     if (!in) throw std::runtime_error("cannot open file: " + path);
-    RawCsv csv;
     std::string line;
-    size_t line_no = 0;
+    std::vector<std::string> fields;
+    size_t nfields = 0, ncols = 0, line_no = 0, row = 0;
+    bool have_header = false;
     while (std::getline(in, line)) {
         ++line_no;
-        if (trim(line).empty()) continue;
-        auto fields = split_csv_line(line);
-        if (csv.header.empty()) {
-            csv.header = std::move(fields);
+        if (is_blank(line)) continue;
+        split_csv_line(line, fields, nfields);
+        if (!have_header) {
+            have_header = true;
+            ncols = nfields;
+            fields.resize(nfields);
+            on_header(fields);
             continue;
         }
-        if (fields.size() != csv.header.size()) {
+        if (nfields != ncols) {
             std::ostringstream msg;
-            msg << path << ":" << line_no << ": expected " << csv.header.size()
-                << " fields, got " << fields.size();
+            msg << path << ":" << line_no << ": expected " << ncols << " fields, got " << nfields;
             throw std::runtime_error(msg.str());
         }
-        csv.rows.push_back(std::move(fields));
+        fields.resize(nfields);  // no-op once all rows have ncols fields
+        on_row(fields, row++);
     }
-    if (csv.header.empty()) throw std::runtime_error("empty file (no header): " + path);
-    return csv;
+    if (!have_header) throw std::runtime_error("empty file (no header): " + path);
 }
 
 bool parse_number(const std::string& s, double& v) {
@@ -93,21 +113,55 @@ int find_column(const std::vector<std::string>& header, const std::string& name)
     return -1;
 }
 
+// Provisional ids in first-seen order; finish() sorts the names and returns the
+// provisional -> sorted id map so encodings do not depend on row order.
+struct Encoder {
+    std::unordered_map<std::string, int32_t> index;
+    std::vector<std::string> names;
+    int32_t id(const std::string& s) {
+        auto it = index.find(s);
+        if (it != index.end()) return it->second;
+        int32_t v = static_cast<int32_t>(names.size());
+        index.emplace(s, v);
+        names.push_back(s);
+        return v;
+    }
+    std::vector<int32_t> finish(std::vector<std::string>& sorted, std::unordered_map<std::string, int32_t>& sorted_index) {
+        sorted = names;
+        std::sort(sorted.begin(), sorted.end());
+        sorted_index.clear();
+        for (size_t i = 0; i < sorted.size(); ++i) sorted_index[sorted[i]] = static_cast<int32_t>(i);
+        std::vector<int32_t> remap(names.size());
+        for (size_t i = 0; i < names.size(); ++i) remap[i] = sorted_index[names[i]];
+        return remap;
+    }
+};
+
 }  // namespace
 
 bool is_missing_token(const std::string& s) { return s.empty() || s == "?"; }
 
 Schema load_training(const std::string& path, const LoadOptions& opts, Dataset& out) {
-    RawCsv csv = read_csv(path);
-    const size_t ncols = csv.header.size();
+    // ---- pass 1: header, row count, numeric check per column ----
+    std::vector<std::string> header;
+    std::vector<uint8_t> numeric;
+    size_t n = 0;
+    for_each_record(
+        path, [&](const std::vector<std::string>& h) { header = h; numeric.assign(h.size(), 1); },
+        [&](const std::vector<std::string>& f, size_t) {
+            ++n;
+            double v;
+            for (size_t c = 0; c < f.size(); ++c)
+                if (numeric[c] && !is_missing_token(f[c]) && !parse_number(f[c], v)) numeric[c] = 0;
+        });
+    const size_t ncols = header.size();
     if (ncols < 2) throw std::runtime_error("need at least one attribute column and one label column");
-    if (csv.rows.empty()) throw std::runtime_error("no data rows in " + path);
+    if (n == 0) throw std::runtime_error("no data rows in " + path);
 
     Schema schema;
-    // Resolve the label column: by name first, then as a 0-based index.
     int label_col = static_cast<int>(ncols) - 1;
     if (!opts.label_col.empty()) {
-        label_col = find_column(csv.header, opts.label_col);
+        label_col = find_column(header, opts.label_col);
         if (label_col < 0) {
             double idx;
             if (parse_number(opts.label_col, idx) && idx >= 0 && idx < static_cast<double>(ncols) &&
@@ -118,41 +172,20 @@ Schema load_training(const std::string& path, const LoadOptions& opts, Dataset& 
         }
     }
     schema.label_file_col = label_col;
-    schema.label_name = csv.header[label_col];
+    schema.label_name = header[label_col];
+    for (const auto& name : opts.force_categorical)
+        if (find_column(header, name) < 0) throw std::runtime_error("--categorical: no column named '" + name + "'");
 
-    for (const auto& name : opts.force_categorical) {
-        int c = find_column(csv.header, name);
-        if (c < 0) throw std::runtime_error("--categorical: no column named '" + name + "'");
-    }
-
-    // Infer attribute types.
     for (size_t c = 0; c < ncols; ++c) {
         if (static_cast<int>(c) == label_col) continue;
         AttrInfo a;
-        a.name = csv.header[c];
+        a.name = header[c];
         a.file_col = static_cast<int32_t>(c);
         bool forced = std::find(opts.force_categorical.begin(), opts.force_categorical.end(), a.name) !=
                       opts.force_categorical.end();
-        bool numeric = true;
-        if (!forced) {
-            double v;
-            for (const auto& row : csv.rows) {
-                const std::string& s = row[c];
-                if (is_missing_token(s)) continue;
-                if (!parse_number(s, v)) { numeric = false; break; }
-            }
-        }
-        if (forced || !numeric) {
+        if (forced || !numeric[c]) {
             a.type = AttrType::Categorical;
             a.col = schema.num_cat++;
-            // Category ids are assigned in sorted name order so the encoding does
-            // not depend on row order. "?" (and "") is an ordinary category here.
-            std::set<std::string> values;
-            for (const auto& row : csv.rows) values.insert(row[c]);
-            for (const auto& v : values) {
-                a.cat_index[v] = static_cast<int32_t>(a.categories.size());
-                a.categories.push_back(v);
-            }
         } else {
             a.type = AttrType::Continuous;
             a.col = schema.num_cont++;
@@ -160,66 +193,85 @@ Schema load_training(const std::string& path, const LoadOptions& opts, Dataset& 
         schema.attrs.push_back(std::move(a));
     }
 
-    // Class labels, also sorted by name.
-    {
-        std::set<std::string> values;
-        for (const auto& row : csv.rows) values.insert(row[label_col]);
-        for (const auto& v : values) {
-            schema.class_index[v] = static_cast<int32_t>(schema.classes.size());
-            schema.classes.push_back(v);
-        }
-    }
+    // ---- pass 2: encode directly into the final arrays ----
+    Dataset& d = out;
+    d = Dataset();
+    d.n_rows = n;
+    d.cont.assign(static_cast<size_t>(schema.num_cont) * n, std::numeric_limits<double>::quiet_NaN());
+    d.cat.assign(static_cast<size_t>(schema.num_cat) * n, -1);
+    d.labels.assign(n, -1);
+    std::vector<Encoder> enc(schema.num_cat);
+    Encoder label_enc;
+    for_each_record(
+        path, [](const std::vector<std::string>&) {},
+        [&](const std::vector<std::string>& f, size_t r) {
+            for (const AttrInfo& a : schema.attrs) {
+                const std::string& s = f[a.file_col];
+                if (a.type == AttrType::Continuous) {
+                    double v;
+                    if (!is_missing_token(s) && parse_number(s, v)) d.cont[static_cast<size_t>(a.col) * n + r] = v;
+                } else {
+                    d.cat[static_cast<size_t>(a.col) * n + r] = enc[a.col].id(s);
+                }
+            }
+            d.labels[r] = label_enc.id(f[label_col]);
+        });
 
-    out = load_with_schema(path, schema);
+    // ---- remap provisional ids to sorted-name order ----
+    for (AttrInfo& a : schema.attrs) {
+        if (a.type != AttrType::Categorical) continue;
+        std::vector<int32_t> remap = enc[a.col].finish(a.categories, a.cat_index);
+        int32_t* col = d.cat.data() + static_cast<size_t>(a.col) * n;
+        for (size_t r = 0; r < n; ++r) col[r] = remap[col[r]];
+    }
+    std::vector<int32_t> remap = label_enc.finish(schema.classes, schema.class_index);
+    for (auto& y : d.labels) y = remap[y];
     return schema;
 }
 
 Dataset load_with_schema(const std::string& path, const Schema& schema) {
-    RawCsv csv = read_csv(path);
-    Dataset d;
-    d.n_rows = csv.rows.size();
-    const size_t n = d.n_rows;
+    // ---- pass 1: header and row count ----
+    std::vector<std::string> header;
+    size_t n = 0;
+    for_each_record(path, [&](const std::vector<std::string>& h) { header = h; },
+                    [&](const std::vector<std::string>&, size_t) { ++n; });
 
-    // Map schema columns to this file's columns by header name.
     std::vector<int> file_col(schema.attrs.size());
     for (size_t a = 0; a < schema.attrs.size(); ++a) {
-        file_col[a] = find_column(csv.header, schema.attrs[a].name);
+        file_col[a] = find_column(header, schema.attrs[a].name);
         if (file_col[a] < 0)
             throw std::runtime_error(path + ": missing attribute column '" + schema.attrs[a].name + "'");
     }
-    int label_col = find_column(csv.header, schema.label_name);
+    const int label_col = find_column(header, schema.label_name);
     if (label_col < 0) throw std::runtime_error(path + ": missing label column '" + schema.label_name + "'");
 
+    // ---- pass 2: encode ----
+    Dataset d;
+    d.n_rows = n;
     d.cont.assign(static_cast<size_t>(schema.num_cont) * n, std::numeric_limits<double>::quiet_NaN());
     d.cat.assign(static_cast<size_t>(schema.num_cat) * n, -1);
     d.labels.assign(n, -1);
-
-    for (size_t a = 0; a < schema.attrs.size(); ++a) {
-        const AttrInfo& info = schema.attrs[a];
-        const int fc = file_col[a];
-        if (info.type == AttrType::Continuous) {
-            double* col = d.cont.data() + static_cast<size_t>(info.col) * n;
-            for (size_t r = 0; r < n; ++r) {
-                const std::string& s = csv.rows[r][fc];
-                if (is_missing_token(s)) continue;  // stays NaN
-                double v;
-                if (!parse_number(s, v))
-                    throw std::runtime_error(path + ": row " + std::to_string(r + 2) + ": attribute '" +
-                                             info.name + "' is continuous but value '" + s +
-                                             "' is not a number");
-                col[r] = v;
+    for_each_record(
+        path, [](const std::vector<std::string>&) {},
+        [&](const std::vector<std::string>& f, size_t r) {
+            for (size_t a = 0; a < schema.attrs.size(); ++a) {
+                const AttrInfo& info = schema.attrs[a];
+                const std::string& s = f[file_col[a]];
+                if (info.type == AttrType::Continuous) {
+                    if (is_missing_token(s)) continue;  // stays NaN
+                    double v;
+                    if (!parse_number(s, v))
+                        throw std::runtime_error(path + ": row " + std::to_string(r + 2) + ": attribute '" +
+                                                 info.name + "' is continuous but value '" + s +
+                                                 "' is not a number");
+                    d.cont[static_cast<size_t>(info.col) * n + r] = v;
+                } else {
+                    auto it = info.cat_index.find(s);
+                    d.cat[static_cast<size_t>(info.col) * n + r] = (it == info.cat_index.end()) ? -1 : it->second;
+                }
             }
-        } else {
-            int32_t* col = d.cat.data() + static_cast<size_t>(info.col) * n;
-            for (size_t r = 0; r < n; ++r) {
-                auto it = info.cat_index.find(csv.rows[r][fc]);
-                col[r] = (it == info.cat_index.end()) ? -1 : it->second;
-            }
-        }
-    }
-    for (size_t r = 0; r < n; ++r) {
-        auto it = schema.class_index.find(csv.rows[r][label_col]);
-        d.labels[r] = (it == schema.class_index.end()) ? -1 : it->second;
-    }
+            auto it = schema.class_index.find(f[label_col]);
+            d.labels[r] = (it == schema.class_index.end()) ? -1 : it->second;
+        });
     return d;
 }

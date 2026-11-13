@@ -11,7 +11,7 @@ root_score metric=gain attr=x valid=0 eligible=0 score=0.000000 gain=0.000000 ch
 root_best metric=gain attr=none
 Decision tree (metric=gain)
 root [n=4: a=2 b=2] => a
-SUMMARY metric=gain train_rows=4 attributes=2 nodes=1 leaves=1 depth=0 train_acc=0.500000 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+SUMMARY metric=gain train_rows=4 attributes=2 nodes=1 leaves=1 depth=0 train_acc=0.500000 test_acc=NA load_ms=* train_ms=* predict_ms=* predict_test_ms=NA peak_rss_kb=*
 exit=0
 ### metric=gainratio
 Root attribute scores (metric=gainratio, n=4)
@@ -27,7 +27,7 @@ root_score metric=gainratio attr=x valid=0 eligible=0 score=0.000000 gain=0.0000
 root_best metric=gainratio attr=none
 Decision tree (metric=gainratio)
 root [n=4: a=2 b=2] => a
-SUMMARY metric=gainratio train_rows=4 attributes=2 nodes=1 leaves=1 depth=0 train_acc=0.500000 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+SUMMARY metric=gainratio train_rows=4 attributes=2 nodes=1 leaves=1 depth=0 train_acc=0.500000 test_acc=NA load_ms=* train_ms=* predict_ms=* predict_test_ms=NA peak_rss_kb=*
 exit=0
 ### metric=gini
 Root attribute scores (metric=gini, n=4)
@@ -42,5 +42,5 @@ root_score metric=gini attr=x valid=0 eligible=0 score=0.000000 gain=0.000000 ch
 root_best metric=gini attr=none
 Decision tree (metric=gini)
 root [n=4: a=2 b=2] => a
-SUMMARY metric=gini train_rows=4 attributes=2 nodes=1 leaves=1 depth=0 train_acc=0.500000 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+SUMMARY metric=gini train_rows=4 attributes=2 nodes=1 leaves=1 depth=0 train_acc=0.500000 test_acc=NA load_ms=* train_ms=* predict_ms=* predict_test_ms=NA peak_rss_kb=*
 exit=0

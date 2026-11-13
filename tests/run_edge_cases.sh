@@ -30,7 +30,7 @@ for case_dir in "$DIR"/*/; do
             (cd "$case_dir" && "$BIN" "${args[@]}" 2>&1)
             echo "exit=$?"
             [ -f "$TMP/pred.csv" ] && { echo "predictions:"; cat "$TMP/pred.csv"; }
-        } | sed -E 's/train_ms=[0-9.]+/train_ms=*/; s/predict_ms=[0-9.]+/predict_ms=*/; s/peak_rss_kb=[0-9-]+/peak_rss_kb=*/' >>"$actual"
+        } | sed -E 's/load_ms=[0-9.]+/load_ms=*/; s/train_ms=[0-9.]+/train_ms=*/; s/predict_ms=[0-9.]+/predict_ms=*/; s/predict_test_ms=[0-9.]+/predict_test_ms=*/; s/peak_rss_kb=[0-9-]+/peak_rss_kb=*/' >>"$actual"
     done
     if [ $UPDATE -eq 1 ]; then
         cp "$actual" "$case_dir/expected.txt"

@@ -12,7 +12,7 @@ root [n=6: no=3 yes=3]
 |-- weather = overcast [n=2: no=0 yes=2] => yes
 |-- weather = rain [n=2: no=1 yes=1] => no
 `-- weather = sunny [n=2: no=2 yes=0] => no
-SUMMARY metric=gain train_rows=6 attributes=1 nodes=4 leaves=3 depth=1 train_acc=0.833333 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+SUMMARY metric=gain train_rows=6 attributes=1 nodes=4 leaves=3 depth=1 train_acc=0.833333 test_acc=NA load_ms=* train_ms=* predict_ms=* predict_test_ms=NA peak_rss_kb=*
 exit=0
 ### metric=gainratio
 Root attribute scores (metric=gainratio, n=6)
@@ -29,7 +29,7 @@ root [n=6: no=3 yes=3]
 |-- weather = overcast [n=2: no=0 yes=2] => yes
 |-- weather = rain [n=2: no=1 yes=1] => no
 `-- weather = sunny [n=2: no=2 yes=0] => no
-SUMMARY metric=gainratio train_rows=6 attributes=1 nodes=4 leaves=3 depth=1 train_acc=0.833333 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+SUMMARY metric=gainratio train_rows=6 attributes=1 nodes=4 leaves=3 depth=1 train_acc=0.833333 test_acc=NA load_ms=* train_ms=* predict_ms=* predict_test_ms=NA peak_rss_kb=*
 exit=0
 ### metric=gini
 Root attribute scores (metric=gini, n=6)
@@ -46,5 +46,5 @@ root [n=6: no=3 yes=3]
 `-- weather in {rain,sunny} [n=4: no=3 yes=1]
     |-- weather in {rain} [n=2: no=1 yes=1] => no
     `-- weather in {sunny} [n=2: no=2 yes=0] => no
-SUMMARY metric=gini train_rows=6 attributes=1 nodes=5 leaves=3 depth=2 train_acc=0.833333 test_acc=NA train_ms=* predict_ms=* peak_rss_kb=*
+SUMMARY metric=gini train_rows=6 attributes=1 nodes=5 leaves=3 depth=2 train_acc=0.833333 test_acc=NA load_ms=* train_ms=* predict_ms=* predict_test_ms=NA peak_rss_kb=*
 exit=0

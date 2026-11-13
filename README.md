@@ -58,8 +58,12 @@ scripts/tree_top.sh 3 ./dtree --train data/processed/mushroom.train.csv --metric
 - `--show-root-scores`: prints a table, rounded to 3 decimals, of each attribute's best split and score at the root. It also prints `root_impurity`, `root_score` and `root_best` lines at 6-decimal precision, which the tests parse.
 - `--predictions`: writes `row,actual,predicted` for the test set, or for the training set when no `--test` is given.
 - The program always prints one line of the form:
-  `SUMMARY metric= train_rows= attributes= nodes= leaves= depth= train_acc= test_acc= train_ms= predict_ms= peak_rss_kb=`.
-  `predict_ms` covers predicting the training set plus the test set. `test_acc=NA` when there is no test set. `peak_rss_kb` comes from `getrusage`.
+  `SUMMARY metric= train_rows= attributes= nodes= leaves= depth= train_acc= test_acc= load_ms= train_ms= predict_ms= predict_test_ms= peak_rss_kb=`.
+  - `load_ms`: parsing and encoding both CSV files.
+  - `train_ms`: tree growth only.
+  - `predict_ms`: predicting the training set plus the test set; `predict_test_ms` is the test set alone.
+  - `test_acc` and `predict_test_ms` are `NA` when there is no test set.
+  - `peak_rss_kb` is `VmHWM` from `/proc/self/status`. Do not use `getrusage(ru_maxrss)`: Linux carries it over from the parent process across `fork`+`exec`, so a run started from a large Python driver reports the driver's size.
 
 ## Design notes
 
@@ -90,6 +94,14 @@ Category and class ids are assigned in sorted name order, so the encoding does n
 - the best score is ≤ 1e-12, i.e. the best split gives no improvement
 
 **Tree storage.** Nodes are kept in one flat `std::vector<Node>`, and children are referenced by index. The tree is built with an explicit stack rather than recursion.
+
+**Loading.** The CSV is streamed twice:
+1. infer the column types and count the rows;
+2. parse straight into the final column-major arrays, giving categories provisional ids, which are then remapped to sorted-name order.
+
+No parsed copy of the file is kept, so peak memory is the encoded data plus one hash map of category strings per categorical column.
+
+**Split search (`SplitFinder`).** Once per tree, each continuous attribute is mapped to dense value ranks (−1 means missing), using a hash table over value bits followed by a sort of the distinct values only. At a node, the rows are counted into per-rank class histograms. The distinct ranks present are visited in ascending order, either by sorting the few ranks touched or by scanning all bins, whichever is cheaper. This produces exactly the candidate sequence that sorting (value, label) pairs would: the same cumulative class counts at the same boundaries, in the same order. Scores and tie-breaking therefore cannot change, and `scripts/verify_baseline.py` checks this byte for byte against the `v0-baseline` tag. Rows live in one index array; children are stable in-place partitions of the parent's range, so nodes allocate no row vectors. A 0/1 column costs one counting pass per node.
 
 ## Validation: Han, Kamber & Pei, Table 8.1 (`data/examples/buys_computer.csv`)
 

@@ -60,9 +60,31 @@ struct TreeParams {
     int max_subset_values = 12;  // Gini categorical: exhaustive subsets up to this many values
 };
 
-// Evaluate the best split on one attribute over `rows`.
-SplitCandidate evaluate_attribute(const Dataset& d, const Schema& s, const std::vector<int32_t>& rows,
-                                  int32_t attr, const TreeParams& p, const std::vector<int32_t>& counts);
+// Split search for one dataset. Construct once (it precomputes per-attribute value
+// ranks, O(n log n) per continuous attribute) and reuse for every node.
+class SplitFinder {
+public:
+    SplitFinder(const Dataset& d, const Schema& s, const TreeParams& p);
+    // Best split on attribute `attr` over rows[0..n); `counts` are the class counts of those rows.
+    SplitCandidate evaluate(const int32_t* rows, int32_t n, int32_t attr, const std::vector<int32_t>& counts);
+
+private:
+    SplitCandidate eval_continuous(const int32_t* rows, int32_t n, int32_t attr, double parent_imp);
+    SplitCandidate eval_multiway(const int32_t* rows, int32_t n, int32_t attr, double parent_imp);
+    SplitCandidate eval_subset(const int32_t* rows, int32_t n, int32_t attr, double parent_imp);
+    std::vector<int32_t> category_counts(const int32_t* rows, int32_t n, const AttrInfo& a);
+
+    const Dataset& d_;
+    const Schema& s_;
+    TreeParams p_;
+    int k_;
+    std::vector<int32_t> rank_;                  // num_cont * n_rows, column-major; -1 = missing
+    std::vector<std::vector<double>> distinct_;  // per continuous column: sorted distinct values
+    // Reused scratch buffers.
+    std::vector<int32_t> bin_size_, bin_counts_, touched_;
+    std::vector<int32_t> cat_counts_, cat_sizes_;
+    std::vector<int32_t> miss_, left_, total_, buf_;
+};
 
 // Choose the best candidate (attribute order = vector order). Sets `eligible` on each
 // candidate. Returns the index of the winner or -1. Under gainratio applies the C4.5

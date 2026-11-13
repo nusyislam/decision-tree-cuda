@@ -44,7 +44,19 @@ int parse_int(const char* flag, const char* v) {
     return static_cast<int>(x);
 }
 
+// Peak resident set size of this process in KB. Linux keeps getrusage()'s ru_maxrss
+// across fork+exec, so a child of a large parent (e.g. a Python driver) would
+// report the parent's size. VmHWM belongs to this process's own address space, so
+// it is read first; ru_maxrss is only a fallback.
 long peak_rss_kb() {
+    if (std::FILE* f = std::fopen("/proc/self/status", "r")) {
+        char line[256];
+        long kb = -1;
+        while (std::fgets(line, sizeof line, f))
+            if (std::sscanf(line, "VmHWM: %ld kB", &kb) == 1) break;
+        std::fclose(f);
+        if (kb > 0) return kb;
+    }
     struct rusage ru;
     if (getrusage(RUSAGE_SELF, &ru) != 0) return -1;
     return ru.ru_maxrss;  // kilobytes on Linux
@@ -62,8 +74,9 @@ void show_root_scores(const Dataset& d, const Schema& s, const TreeParams& p) {
     const double parent = impurity(p.metric, counts.data(), s.num_classes(), static_cast<int32_t>(d.n_rows));
 
     std::vector<SplitCandidate> cands;
+    SplitFinder finder(d, s, p);
     for (int32_t a = 0; a < static_cast<int32_t>(s.attrs.size()); ++a)
-        cands.push_back(evaluate_attribute(d, s, rows, a, p, counts));
+        cands.push_back(finder.evaluate(rows.data(), static_cast<int32_t>(rows.size()), a, counts));
     double avg_gain = 0.0;
     const int best = select_best(cands, p.metric, &avg_gain);
 
@@ -175,6 +188,8 @@ int main(int argc, char** argv) {
         if (params.max_depth < -1) throw std::runtime_error("--max-depth must be >= 0");
         if (params.min_samples_split < 2) throw std::runtime_error("--min-samples-split must be >= 2");
 
+        // load_ms covers parsing and encoding the training file and the test file (if given).
+        auto t_load = std::chrono::steady_clock::now();
         Dataset train;
         Schema schema = load_training(train_path, lopts, train);
         if (describe) {
@@ -197,6 +212,7 @@ int main(int argc, char** argv) {
         Dataset test;
         const bool have_test = !test_path.empty();
         if (have_test) test = load_with_schema(test_path, schema);
+        const double load_ms = ms_since(t_load);
 
         if (root_scores) show_root_scores(train, schema, params);
 
@@ -205,11 +221,14 @@ int main(int argc, char** argv) {
         tree.fit(train, schema, params);
         const double train_ms = ms_since(t0);
 
-        // predict_ms covers predicting the training set plus the test set (if given).
+        // predict_ms covers predicting the training set plus the test set (if given);
+        // predict_test_ms is the test set alone (NA without --test).
         t0 = std::chrono::steady_clock::now();
         std::vector<int32_t> train_pred = tree.predict(train);
         std::vector<int32_t> test_pred;
+        auto t_test = std::chrono::steady_clock::now();
         if (have_test) test_pred = tree.predict(test);
+        const double predict_test_ms = ms_since(t_test);
         const double predict_ms = ms_since(t0);
 
         if (print_tree) {
@@ -222,13 +241,14 @@ int main(int argc, char** argv) {
             else write_predictions(pred_path, schema, train, train_pred);
         }
 
-        char test_acc[32] = "NA";
+        char test_acc[32] = "NA", test_ms[32] = "NA";
+        if (have_test) std::snprintf(test_ms, sizeof test_ms, "%.3f", predict_test_ms);
         if (have_test) std::snprintf(test_acc, sizeof test_acc, "%.6f", accuracy(test_pred, test.labels));
         std::printf("SUMMARY metric=%s train_rows=%zu attributes=%zu nodes=%zu leaves=%zu depth=%d "
-                    "train_acc=%.6f test_acc=%s train_ms=%.3f predict_ms=%.3f peak_rss_kb=%ld\n",
+                    "train_acc=%.6f test_acc=%s load_ms=%.3f train_ms=%.3f predict_ms=%.3f predict_test_ms=%s peak_rss_kb=%ld\n",
                     metric_name(params.metric), train.n_rows, schema.attrs.size(), tree.num_nodes(),
-                    tree.num_leaves(), tree.depth(), accuracy(train_pred, train.labels), test_acc, train_ms,
-                    predict_ms, peak_rss_kb());
+                    tree.num_leaves(), tree.depth(), accuracy(train_pred, train.labels), test_acc, load_ms, train_ms,
+                    predict_ms, test_ms, peak_rss_kb());
     } catch (const std::exception& e) {
         std::fprintf(stderr, "dtree: error: %s\n", e.what());
         return 1;

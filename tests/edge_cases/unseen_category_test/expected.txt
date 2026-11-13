@@ -16,7 +16,7 @@ root [n=6: a=3 b=3]
 |   |-- shape = round [n=1: a=1 b=0] => a
 |   `-- shape = square [n=1: a=0 b=1] => b
 `-- color = red [n=2: a=2 b=0] => a
-SUMMARY metric=gain train_rows=6 attributes=2 nodes=6 leaves=4 depth=2 train_acc=1.000000 test_acc=0.750000 train_ms=* predict_ms=* peak_rss_kb=*
+SUMMARY metric=gain train_rows=6 attributes=2 nodes=6 leaves=4 depth=2 train_acc=1.000000 test_acc=0.750000 load_ms=* train_ms=* predict_ms=* predict_test_ms=* peak_rss_kb=*
 exit=0
 predictions:
 row,actual,predicted
@@ -43,7 +43,7 @@ root [n=6: a=3 b=3]
 |   |-- shape = round [n=1: a=1 b=0] => a
 |   `-- shape = square [n=1: a=0 b=1] => b
 `-- color = red [n=2: a=2 b=0] => a
-SUMMARY metric=gainratio train_rows=6 attributes=2 nodes=6 leaves=4 depth=2 train_acc=1.000000 test_acc=0.750000 train_ms=* predict_ms=* peak_rss_kb=*
+SUMMARY metric=gainratio train_rows=6 attributes=2 nodes=6 leaves=4 depth=2 train_acc=1.000000 test_acc=0.750000 load_ms=* train_ms=* predict_ms=* predict_test_ms=* peak_rss_kb=*
 exit=0
 predictions:
 row,actual,predicted
@@ -70,7 +70,7 @@ root [n=6: a=3 b=3]
     |   |-- shape in {round} [n=1: a=1 b=0] => a
     |   `-- shape in {square} [n=1: a=0 b=1] => b
     `-- color in {red} [n=2: a=2 b=0] => a
-SUMMARY metric=gini train_rows=6 attributes=2 nodes=7 leaves=4 depth=3 train_acc=1.000000 test_acc=0.750000 train_ms=* predict_ms=* peak_rss_kb=*
+SUMMARY metric=gini train_rows=6 attributes=2 nodes=7 leaves=4 depth=3 train_acc=1.000000 test_acc=0.750000 load_ms=* train_ms=* predict_ms=* predict_test_ms=* peak_rss_kb=*
 exit=0
 predictions:
 row,actual,predicted
