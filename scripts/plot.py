@@ -25,8 +25,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 RES = os.path.join(ROOT, "results")
 FIG = os.path.join(RES, "figures")
 
-# Reference palette (light), fixed slot order: blue, orange, aqua, yellow, magenta.
-SLOTS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]
+# Reference palette (light), fixed slot order: blue, orange, aqua, yellow, magenta, green.
+SLOTS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 INK, INK2, MUTED, GRID, REF = "#0b0b0b", "#52514e", "#8a8985", "#e4e3de", "#6f6e69"
 METRICS = ["gain", "gainratio", "gini"]
 METRIC_LABEL = {"gain": "information gain", "gainratio": "gain ratio", "gini": "Gini"}
@@ -192,6 +192,8 @@ def fig_compare():
     get = {(r["dataset"], r["classifier"]): r for r in rows}
     series = [("dtree (best measure)", None), ("naive Bayes", "nb"), ("k-NN (k=5)", "knn"),
               ("random forest (100)", "rf"), ("sklearn tree (gini)", "dt_gini")]
+    if any(r["classifier"] == "dtree_tuned" for r in rows):
+        series.append(("dtree tuned (depth + measure on validation)", "dtree_tuned"))
 
     def row(d, key):
         return get.get((d, best[d] if key is None else key))
@@ -219,8 +221,8 @@ def fig_compare():
     ds_ticks(ax, names)
     h, l = ax.get_legend_handles_labels()
     uniq = dict(zip(l, h))
-    ax.legend(uniq.values(), uniq.keys(), ncol=5, loc="lower center", bbox_to_anchor=(0.5, 1.0))
-    ax.set_title("dtree vs scikit-learn classifiers: accuracy", pad=24)
+    ax.legend(uniq.values(), uniq.keys(), ncol=3, loc="lower center", bbox_to_anchor=(0.5, 1.0))
+    ax.set_title("dtree vs scikit-learn classifiers: accuracy", pad=40)
     save(fig, "compare_accuracy")
 
     # fit time (dots, log scale)
@@ -230,17 +232,17 @@ def fig_compare():
         for j, d in enumerate(names):
             v = num(row(d, key), "fit_ms_mean")
             if v is not None:
-                xs.append(j - 0.3 + i * 0.15)
+                xs.append(j - 0.3 + i * 0.12)
                 ys.append(v / 1000)
             elif row(d, key) is not None:
-                ax.text(j - 0.3 + i * 0.15, 0.002, "×", ha="center", color=SLOTS[i], fontsize=10)
+                ax.text(j - 0.3 + i * 0.12, 0.002, "×", ha="center", color=SLOTS[i], fontsize=10)
         ax.scatter(xs, ys, s=34, color=SLOTS[i], edgecolor="white", linewidth=1.2, label=label, zorder=3)
     ax.set_yscale("log")
     ax.set_ylabel("fit time (s, log scale)")
     ds_ticks(ax, names)
-    ax.legend(ncol=5, loc="lower center", bbox_to_anchor=(0.5, 1.0))
+    ax.legend(ncol=3, loc="lower center", bbox_to_anchor=(0.5, 1.0))
     any_timeout = any("timeout" in r["status"] for r in rows)
-    ax.set_title("Fit time per fold, single-threaded" + ("  (× = timeout)" if any_timeout else ""), pad=24)
+    ax.set_title("Fit time per fold, single-threaded" + ("  (× = timeout)" if any_timeout else ""), pad=40)
     ax.text(0.99, 0.02, "dtree: tree growth only (CSV loading excluded); sklearn: pipeline.fit incl. one-hot/scaling",
             transform=ax.transAxes, ha="right", va="bottom", fontsize=7.5, color=INK2)
     save(fig, "compare_fit_time")

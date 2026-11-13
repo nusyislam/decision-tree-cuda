@@ -27,9 +27,18 @@ peak RSS (VmHWM) and RSS after loading the data, before fitting. A run longer
 than --timeout seconds (default 900) is killed and recorded as "timeout"; the
 remaining folds of that classifier on that dataset are recorded as
 "skipped_after_timeout" and not run. Nothing is subsampled.
+dtree_tuned: inside each training fold, a stratified 20% (seed 42) is held out
+as validation. --max-depth in {3,5,8,10,15,20,30,none} x the three metrics are
+trained on the other 80% and scored on the validation part. The winner is the
+highest validation accuracy; ties go to the shallower depth, then to the metric
+order gain, gainratio, gini. The winner is retrained on the full training fold
+and evaluated on the test fold. Per fold, the chosen metric/depth, the
+validation accuracy and the total tuning time are recorded. fit_ms is the final
+retrain only; tuning_ms is the 24 tuning fits.
 -> results/compare.csv (per fold), results/compare_summary.csv (mean, std)
 
 usage: compare_classifiers.py [--datasets a,b] [--classifiers nb,knn,rf,dt_gini,dt_entropy] [--timeout 900]
+                              [--reuse-sklearn]   (keep the sklearn rows already in results/compare.csv)
 """
 import argparse
 import csv
@@ -42,9 +51,12 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from benchlib import (CV_DATASETS, METRICS, PROC, RESULTS, SINGLE_THREAD_ENV, dtree_types, peak_rss_kb,  # noqa
-                      read_folds, write_csv)
+                      read_folds, read_lines, run_dtree, write_csv, write_fold_files)
 
 CLASSIFIERS = ["nb", "knn", "rf", "dt_gini", "dt_entropy"]
+TUNE_DEPTHS = ["3", "5", "8", "10", "15", "20", "30", "none"]
+FIELDS = ["dataset", "fold", "classifier", "best_dtree", "status", "test_acc", "macro_f1", "fit_ms", "predict_ms",
+          "peak_rss_kb", "rss_after_load_kb", "train_rows", "tuned_metric", "tuned_depth", "val_acc", "tuning_ms"]
 
 
 # ------------------------------------------------------------------- child process
@@ -148,6 +160,62 @@ def child(name, fold, clf_name):
 
 # --------------------------------------------------------------------------- driver
 
+def macro_f1_file(pred_path):
+    from sklearn.metrics import f1_score
+    actual, pred = [], []
+    with open(pred_path) as fh:
+        next(fh)
+        for ln in fh:
+            _, a, p = ln.rstrip("\n").split(",")
+            actual.append(a)
+            pred.append(p)
+    return f1_score(actual, pred, labels=sorted(set(actual) | set(pred)), average="macro", zero_division=0)
+
+
+def tuned_rows(name):
+    """dtree_tuned: choose (metric, max-depth) on an inner stratified 20% validation split."""
+    import tempfile
+    from sklearn.model_selection import train_test_split
+    header, lines = read_lines(name)
+    folds = read_folds(name)
+    labels = [ln.rstrip("\n").rsplit(",", 1)[1] for ln in lines]
+    out = []
+    with tempfile.TemporaryDirectory() as tmp:
+        f = {k: os.path.join(tmp, f"{k}.csv") for k in ("train", "test", "sub", "val", "pred")}
+        for fold in range(5):
+            write_fold_files(header, lines, folds, fold, f["train"], f["test"])
+            tr_idx = [i for i, fo in enumerate(folds) if fo != fold]
+            sub, val = train_test_split(tr_idx, test_size=0.2, random_state=42, stratify=[labels[i] for i in tr_idx])
+            for path, ids in ((f["sub"], sorted(sub)), (f["val"], sorted(val))):
+                with open(path, "w") as fh:
+                    fh.write(header)
+                    fh.writelines(lines[i] for i in ids)
+            t0 = time.perf_counter()
+            scores = []
+            for mi, metric in enumerate(METRICS):
+                for di, depth in enumerate(TUNE_DEPTHS):
+                    args = ["--train", f["sub"], "--test", f["val"], "--metric", metric]
+                    if depth != "none":
+                        args += ["--max-depth", depth]
+                    acc = float(run_dtree(args)["test_acc"])
+                    scores.append((-acc, di, mi, metric, depth, acc))
+            tuning_ms = 1000 * (time.perf_counter() - t0)
+            _, _, _, metric, depth, val_acc = min(scores)
+            args = ["--train", f["train"], "--test", f["test"], "--metric", metric, "--predictions", f["pred"]]
+            if depth != "none":
+                args += ["--max-depth", depth]
+            s = run_dtree(args)
+            row = {"dataset": name, "fold": fold, "classifier": "dtree_tuned", "best_dtree": "", "status": "ok",
+                   "test_acc": float(s["test_acc"]), "macro_f1": round(macro_f1_file(f["pred"]), 6),
+                   "fit_ms": float(s["train_ms"]), "predict_ms": float(s["predict_test_ms"]),
+                   "peak_rss_kb": int(s["peak_rss_kb"]), "rss_after_load_kb": "", "train_rows": int(s["train_rows"]),
+                   "tuned_metric": metric, "tuned_depth": depth, "val_acc": val_acc, "tuning_ms": round(tuning_ms, 1)}
+            out.append(row)
+            print(f"  {name:<15} fold {fold} dtree_tuned metric={metric:<9} depth={depth:<4} val={val_acc:.4f} "
+                  f"test={row['test_acc']:.4f} tuning={tuning_ms / 1000:.1f}s", flush=True)
+    return out
+
+
 def dtree_rows():
     path = os.path.join(RESULTS, "bench_cv.csv")
     if not os.path.exists(path):
@@ -163,6 +231,8 @@ def main():
     ap.add_argument("--datasets", default=",".join(CV_DATASETS))
     ap.add_argument("--classifiers", default=",".join(CLASSIFIERS))
     ap.add_argument("--timeout", type=float, default=900)
+    ap.add_argument("--reuse-sklearn", action="store_true",
+                    help="do not run the sklearn classifiers; keep their rows from results/compare.csv")
     a = ap.parse_args()
     datasets, clfs = a.datasets.split(","), a.classifiers.split(",")
 
@@ -181,13 +251,20 @@ def main():
                          "train_rows": int(r["train_rows"])})
 
     for name in datasets:
+        rows += tuned_rows(name)
+
+    if a.reuse_sklearn:
+        with open(os.path.join(RESULTS, "compare.csv")) as fh:
+            old = [r for r in csv.DictReader(fh) if r["classifier"] in clfs and r["dataset"] in datasets]
+        rows += old
+        print(f"reused {len(old)} sklearn rows from results/compare.csv")
+    for name in ([] if a.reuse_sklearn else datasets):
         env = dict(SINGLE_THREAD_ENV, DTREE_TYPES=json.dumps(dtree_types(name)))
         for clf in clfs:
             timed_out = False
             for fold in range(5):
-                row = {"dataset": name, "fold": fold, "classifier": clf, "best_dtree": "", "status": "ok",
-                       "test_acc": "", "macro_f1": "", "fit_ms": "", "predict_ms": "", "peak_rss_kb": "",
-                       "rss_after_load_kb": "", "train_rows": ""}
+                row = {k: "" for k in FIELDS}
+                row.update({"dataset": name, "fold": fold, "classifier": clf, "status": "ok"})
                 if timed_out:
                     row["status"] = "skipped_after_timeout"
                     rows.append(row)
@@ -212,20 +289,24 @@ def main():
                           f"rss_MB={row['peak_rss_kb'] / 1024:>6.0f}", flush=True)
                 else:
                     print(f"  {name:<15} fold {fold} {clf:<10} {row['status']} after {wall:.0f}s", flush=True)
-            write_csv(os.path.join(RESULTS, "compare.csv"), rows)  # checkpoint after every classifier
+            write_csv(os.path.join(RESULTS, "compare.csv"), [{k: r.get(k, "") for k in FIELDS} for r in rows])
 
+    rows = [{k: r.get(k, "") for k in FIELDS} for r in rows]
+    write_csv(os.path.join(RESULTS, "compare.csv"), rows)
     summary = []
     for name in datasets:
-        for clf in [f"dtree_{m}" for m in METRICS] + clfs:
+        for clf in [f"dtree_{m}" for m in METRICS] + ["dtree_tuned"] + clfs:
             sel = [r for r in rows if r["dataset"] == name and r["classifier"] == clf]
             ok = [r for r in sel if r["status"] == "ok"]
             out = {"dataset": name, "classifier": clf, "best_dtree": sel[0]["best_dtree"] if sel else "",
                    "folds_ok": len(ok), "status": "ok" if len(ok) == len(sel) else
                    ",".join(sorted({r["status"] for r in sel if r["status"] != "ok"}))}
-            for k in ("test_acc", "macro_f1", "fit_ms", "predict_ms", "peak_rss_kb"):
-                vals = [float(r[k]) for r in ok]
+            for k in ("test_acc", "macro_f1", "fit_ms", "predict_ms", "peak_rss_kb", "tuning_ms"):
+                vals = [float(r[k]) for r in ok if r.get(k) not in ("", None)]
                 out[f"{k}_mean"] = round(statistics.mean(vals), 6) if vals else ""
                 out[f"{k}_std"] = round(statistics.stdev(vals), 6) if len(vals) > 1 else ""
+            out["tuned_settings"] = " ".join(f"{r['tuned_metric']}/{r['tuned_depth']}" for r in sel
+                                             if r.get("tuned_metric"))
             summary.append(out)
     write_csv(os.path.join(RESULTS, "compare_summary.csv"), summary)
     print("-> results/compare.csv, results/compare_summary.csv")
