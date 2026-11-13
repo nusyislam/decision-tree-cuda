@@ -308,6 +308,13 @@ def fig_gpu_speedup(path):
                            (axes[1], "e2e_speedup", "End to end (incl. GPU init + upload + predict)")):
         vals = {METRIC_LABEL[m]: [fnum(get.get((d, m), {}), key) for d in names] for m in METRICS}
         grouped_bars(ax, names, [METRIC_LABEL[m] for m in METRICS], vals, None, SLOTS)
+        # Bars too short to see get their value printed above them.
+        for i, m in enumerate(METRICS):
+            for j, d in enumerate(names):
+                v = vals[METRIC_LABEL[m]][j]
+                if v < 0.12:
+                    ax.text(j - 0.4 + 0.8 / 3 * (i + 0.5), v + 0.03, f"{v:.3f}", ha="center", va="bottom",
+                            fontsize=6, rotation=90, color=INK2)
         ax.axhline(1.0, color=INK, lw=1, zorder=3)
         ax.set_title(title)
         ds_ticks(ax, names)
@@ -333,7 +340,7 @@ def fig_gpu_breakdown(path):
              ("hist_other_ms", "GPU: memset + launch/sync"), ("cpu_score_ms", "CPU: scoring from histograms"),
              ("cpu_small_ms", "CPU: small-node subtrees"), ("cpu_other_ms", "CPU: partition + bookkeeping")]
     colors = ["#86b6ef", "#2a78d6", "#eb6834", "#f2a481", "#1baf7a", "#eda100", "#e87ba4", "#6250d6"]
-    fig, ax = plt.subplots(figsize=(10, 4.2))
+    fig, ax = plt.subplots(figsize=(11, 4.4))
     w = 0.38
     for j, d in enumerate(names):
         r = get[d]
@@ -346,11 +353,12 @@ def fig_gpu_breakdown(path):
                    label=label if j == 0 else None)
             bottom += v
         ax.text(j + w / 2 + 0.01, bottom + 0.03, f"{bottom:.2f}", ha="center", fontsize=7.5, color=INK2)
-        ax.text(j, -0.16, f"CPU {cpu:,.0f} ms\n+init/upload {fnum(r, 'gpu_init_ms') + fnum(r, 'transfer_ms'):,.0f} ms",
-                ha="center", va="top", fontsize=6.8, color=INK2, transform=ax.get_xaxis_transform())
     ax.set_ylabel("time relative to dtree (CPU) train_ms")
-    ds_ticks(ax, names)
-    ax.tick_params(axis="x", pad=26)
+    ax.set_xticks(range(len(names)))
+    ax.set_xticklabels([f"{d.replace('_', ' ')}\nCPU {fnum(get[d], 'cpu_train_ms'):,.0f} ms\n"
+                        f"+ init/upload\n{fnum(get[d], 'gpu_init_ms') + fnum(get[d], 'transfer_ms'):,.0f} ms"
+                        for d in names], fontsize=7)
+    ax.grid(axis="x", visible=False)
     ax.legend(ncol=3, loc="lower center", bbox_to_anchor=(0.5, 1.0), fontsize=7.5)
     ax.set_title("dtree_cuda train_ms breakdown (gini, fully grown); left bar = CPU build = 1.0", pad=58)
     save(fig, f"gpu_breakdown_{host_of(path)}")

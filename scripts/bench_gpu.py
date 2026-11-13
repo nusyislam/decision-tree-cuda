@@ -109,7 +109,8 @@ def machine_info(gpu_line):
     osname = sh(". /etc/os-release 2>/dev/null && echo $PRETTY_NAME") or platform.platform()
     l4t = sh("cat /etc/nv_tegra_release 2>/dev/null | head -1")
     nvcc = sh("${NVCC:-nvcc} --version 2>/dev/null | tail -1") or sh("/usr/local/cuda/bin/nvcc --version | tail -1")
-    host_cc = sh(f"make -C {ROOT} -s --no-print-directory -p -n dtree_cuda 2>/dev/null | grep -m1 '^NVCC_HOST'")
+    hc = sh(f"{ROOT}/scripts/find_nvcc_host.sh ${{NVCC:-nvcc}}")
+    host_cc = f"{hc} ({sh(hc + ' -dumpfullversion')})" if hc else ""
     lines = [
         f"date:          {time.strftime('%Y-%m-%d %H:%M:%S %Z')}",
         f"hostname:      {socket.gethostname()}",
@@ -126,7 +127,8 @@ def machine_info(gpu_line):
         f"driver:        {sh('nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1') or 'n/a (no nvidia-smi; e.g. Jetson)'}",
         f"g++:           {sh('g++ --version | head -1')}  (host code of both builds)",
         f"nvcc host cc:  {host_cc or 'see make cuda output'}",
-        f"dtree commit:  {sh('git -C ' + ROOT + ' rev-parse --short HEAD')}",
+        f"dtree commit:  {sh('git -C ' + ROOT + ' rev-parse --short HEAD')}"
+        + (" + uncommitted changes in src/" if sh('git -C ' + ROOT + ' status --porcelain -- src') else ""),
     ]
     return "\n".join(lines) + "\n"
 

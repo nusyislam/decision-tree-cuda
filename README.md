@@ -59,9 +59,57 @@ make verify-baseline   # byte-identity vs the v0-baseline tag, plus before/after
 | `scripts/run_bench.py machine` | `results/machine.txt`: CPU, RAM, OS, compiler and flags, library versions. |
 | `scripts/compare_classifiers.py` | `results/compare.csv` and `compare_summary.csv`: dtree (from `bench_cv.csv`) vs naive Bayes, k-NN (k=5), random forest (100 trees) and sklearn trees on the same folds. Preprocessing is fitted inside each fold (see the script docstring). n_jobs=1 and single-threaded BLAS; 15-minute timeout per run. |
 | `compare_classifiers.py --reuse-sklearn` | Adds `dtree_tuned` without re-running sklearn: per training fold, a stratified 20% validation split chooses `--max-depth` ∈ {3,5,8,10,15,20,30,none} and the measure; the winner is retrained on the full fold. The chosen settings are in `compare.csv` (`tuned_metric`, `tuned_depth`, `val_acc`, `tuning_ms`). |
-| `scripts/plot.py` | `results/figures/`: cv_accuracy, tree_size, depth_sweep, scaling, compare_accuracy, compare_fit_time, before_after. |
+| `scripts/plot.py` | `results/figures/`: cv_accuracy, tree_size, depth_sweep, scaling, compare_accuracy, compare_fit_time, before_after; and per GPU machine gpu_speedup_\<host\>, gpu_breakdown_\<host\>, gpu_scaling_\<host\>, plus gpu_machines when there is more than one `results/gpu_*.csv`. |
 
 **Row order affects speed, not results.** dtree's per-node passes read each column at the node's row ids. `covertype.csv` keeps UCI's spatially ordered rows, so a node's rows sit close together in memory. A shuffled copy grows the identical tree 1.6× more slowly (2.03 s vs 3.29 s); the 400k subsample put back into file order is 1.5× faster (2.16 s vs 1.42 s). Because of this, the scaling series uses shuffled order at every size (`covertype_581k` is the full set, shuffled). The CV fold files keep each dataset's file order: shuffled for the covertype_50k/200k subsamples, original order for full covertype.
+
+## GPU build (`dtree_cuda`)
+
+```
+make cuda          # ./dtree_cuda (needs nvcc; the CPU targets and make test never do)
+make test-cuda     # correctness suite, see below
+make bench-gpu     # results/gpu_<host>.csv, gpu_minrows_<host>.csv, machine_<host>.txt
+```
+
+**Building.** The `.cpp` files, including all split scoring, are compiled by `$(CXX)` exactly as for `./dtree`. Only `src/gpu_split.cu` and `src/gpu_predict.cu` go through nvcc, and linking is done with `$(CXX)`.
+- **Host compiler:** `scripts/find_nvcc_host.sh` picks the first host compiler nvcc accepts. Here nvcc 12.4 rejects the default g++ 15 ("gcc versions later than 13 are not supported"), so it uses **g++-13**. Ubuntu's packaged `/usr/bin/nvcc` also has a wrapper `g++` that silently picks g++-13, which is why the script tries versioned names first.
+- **Architecture:** `scripts/cuda_arch.sh` reads the GPU's compute capability (sm_89 here, sm_87 on Jetson Orin).
+- **Portability:** the CUDA code uses nothing newer than CUDA 11.4 (JetPack 5): int `atomicAdd`, shared memory, events and `cudaMemcpy2D`.
+- **FMA:** all host code is built with `-ffp-contract=off`, so ARM and x86 produce bit-identical scores. On default x86-64 the flag changes nothing; the identity check against `v0-baseline` still gives 42/42.
+
+**Design.**
+- **Kernel 1 (histograms).** The tree grows level by level (`DecisionTree::fit_levelwise`). For the current level's nodes with ≥ `--gpu-min-rows` rows (default 512), the GPU builds integer class histograms per (node, attribute, bin), using `HistLayout`: value rank or missing bin for continuous attributes, category id for categorical ones.
+  - Resident on the GPU for the whole run: the training data's bin codes (uint16 when every attribute has < 65,536 bins) and labels.
+  - The row index array is uploaded once per level.
+  - One block handles a 2,048-row chunk of one node for one attribute. Attributes with bins × classes ≤ 4,096 count in shared memory; larger ones use global atomics, in a separate launch so they don't reserve shared memory.
+  - Counts are integers, so they're exact. The histograms come back to the host, and `SplitFinder::evaluate_hist` scores them with the same candidate order, `score_partition` code and tie-breaking as the CPU build.
+  - Nodes below the cutoff grow their whole subtree on the CPU (`grow_subtree`, the same code as `fit`). A node's split depends only on its rows, depth and the categorical attributes used on its path, so the tree is identical. Only internal node numbering differs, and nothing printed or predicted depends on it.
+- **Memory budget.** `--gpu-mem-mb N` is the budget for all of dtree_cuda's device allocations. The default is half the free memory; `min` means the smallest budget that works, i.e. one node per batch. Each level's nodes are processed in batches that fit; prediction processes rows in chunks that fit.
+- **Kernel 2 (prediction).** The tree is flattened into arrays and each thread walks one row, with the same `v <= t` comparisons and NaN and unseen-category rules as `predict_row`.
+
+**SUMMARY fields of dtree_cuda.** In addition to the CPU build's fields:
+- `gpu_init_ms`: context creation.
+- `transfer_ms`: building and uploading the codes and labels, excluded from `train_ms`.
+- `train_ms` = `cpu_rank_ms + hist_ms + cpu_score_ms + cpu_small_ms + cpu_other_ms`, where `hist_ms` = `hist_kernel_ms + hist_d2h_ms + idx_h2d_ms + hist_other_ms` (memset and launch/sync).
+- Counts: `levels`, `batches`, `gpu_nodes`, `cpu_subtrees`.
+- Memory: `gpu_mem_budget_mb`, `gpu_peak_mb` (dtree_cuda's own allocations, excluding the context).
+- A `GPU name=... cc=... mem_total_mb=...` line comes before SUMMARY.
+- `predict_ms` covers GPU prediction including uploads.
+
+**Correctness (`make test-cuda`).** Each check below runs in three modes: default; `--gpu-min-rows 1` (every non-leaf node on the GPU); and `--gpu-min-rows 1 --gpu-mem-mb min` (one node per batch).
+- textbook tests, all edge cases, and the differential suite against the Python reference;
+- byte-identical trees and test/train predictions against `./dtree` on all 42 `results/sanity.csv` configurations;
+- the CPU build's `--levelwise` mode (same driver, CPU histograms), including under ASan/UBSan;
+- compute-sanitizer memcheck, which cannot attach under WSL2, so it is reported as SKIP here.
+
+**Choosing `--gpu-min-rows` (RTX 4070, gini, fully grown, median of 3; `results/gpu_minrows_<host>.csv`).**
+
+| min rows | 32 | 128 | **512** | 2048 | 8192 | CPU |
+|---|---|---|---|---|---|---|
+| covertype (406k) train ms | 1981 | 1261 | **1163** | 1382 | 1678 | 2250 |
+| covertype_200k (140k) | 817 | 535 | **476** | 521 | 608 | 714 |
+
+Below 512, too many small nodes go to the GPU. Each covertype histogram is about 0.5 MB, because Elevation and the distance columns have thousands of bins, so the device-to-host copy and the CPU scan of mostly empty bins grow faster than the counting work they save. At min rows = 32, the copy is 377 ms and scoring 663 ms, against a kernel time of about 18 ms. Above 512, more of the tree stays on the slower CPU path. The fix for the low end would be compacting histograms on the GPU so only non-empty bins are copied back; that is not implemented.
 
 ## Usage
 
@@ -71,6 +119,8 @@ make verify-baseline   # byte-identity vs the v0-baseline tag, plus before/after
         [--categorical col1,col2] [--print-tree] [--show-root-scores]
         [--predictions out.csv]
 ./dtree --train data.csv --describe        # print inferred attribute types and exit
+./dtree_cuda ... [--gpu-mem-mb N|min] [--gpu-min-rows N]   # GPU build, same output
+./dtree ... --levelwise [--gpu-min-rows N] [--levelwise-batch N]   # GPU code path with CPU histograms (testing)
 ```
 
 - `--label-col`: a column name, or a 0-based index if no column has that name. The default is the last column.
