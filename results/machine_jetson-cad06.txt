@@ -1,0 +1,13 @@
+date:          2026-11-17 18:04:34 EST
+hostname:      localhost.localdomain
+cpu:           Cortex-A78AE  (6 logical CPUs; benchmarks are serial, dtree single-threaded)
+ram:           7.4 GiB
+os:            Ubuntu 24.04.4 LTS  kernel 6.8.12-1021-tegra  arch aarch64
+jetson l4t:    # R39 (release), REVISION: 2.1, GCID: 46758480, BOARD: generic, EABI: aarch64, DATE: Fri Aug  7 05:54:22 AM UTC 2026
+power mode:    NV Power Mode: 25W 1
+gpu:           GPU name="Orin" cc=8.7 mem_total_mb=7546 mem_free_mb=4127
+cuda (nvcc):   Build cuda_13.2.r13.2/compiler.37953736_0
+driver:        595.78
+g++:           g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0  (host code of both builds)
+nvcc host cc:  /usr/bin/g++-13 (13.3.0)
+dtree commit:  586e348

@@ -1,0 +1,91 @@
+python3 scripts/bench_gpu.py 
+date:          2026-11-17 18:04:34 EST
+hostname:      localhost.localdomain
+cpu:           Cortex-A78AE  (6 logical CPUs; benchmarks are serial, dtree single-threaded)
+ram:           7.4 GiB
+os:            Ubuntu 24.04.4 LTS  kernel 6.8.12-1021-tegra  arch aarch64
+jetson l4t:    # R39 (release), REVISION: 2.1, GCID: 46758480, BOARD: generic, EABI: aarch64, DATE: Fri Aug  7 05:54:22 AM UTC 2026
+power mode:    NV Power Mode: 25W 1
+gpu:           GPU name="Orin" cc=8.7 mem_total_mb=7546 mem_free_mb=4127
+cuda (nvcc):   Build cuda_13.2.r13.2/compiler.37953736_0
+driver:        595.78
+g++:           g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0  (host code of both builds)
+nvcc host cc:  /usr/bin/g++-13 (13.3.0)
+dtree commit:  586e348
+
+section  dataset         metric    depth    cpu ms    gpu ms      x  e2e x  breakdown (ms): hist kern/d2h/idx/oth | score | small | other | init+xfer
+dataset  mushroom        gain      none        0.9       1.8   0.51   0.01  0.4/0.1/0.1/0.2 | 0.1 | 0.2 | 0.6 | 89+2.4
+dataset  mushroom        gainratio none        0.9       1.7   0.54   0.01  0.4/0.1/0.1/0.2 | 0.1 | 0.2 | 0.6 | 84+2.3
+dataset  mushroom        gini      none        3.8       5.8   0.66   0.04  0.6/0.3/1.5/0.4 | 2.0 | 0.3 | 0.7 | 86+2.3
+dataset  mushroom        gain      10          0.9       1.7   0.51   0.01  0.4/0.1/0.1/0.2 | 0.1 | 0.2 | 0.6 | 82+2.0
+dataset  mushroom        gainratio 10          0.9       1.7   0.54   0.01  0.4/0.1/0.1/0.2 | 0.1 | 0.2 | 0.6 | 84+2.0
+dataset  mushroom        gini      10          3.9       4.6   0.84   0.04  0.6/0.3/0.3/0.4 | 2.0 | 0.3 | 0.7 | 84+2.0
+dataset  chess           gain      none        2.0       3.0   0.67   0.03  0.5/0.2/0.2/0.3 | 0.1 | 1.0 | 0.5 | 83+1.3
+dataset  chess           gainratio none        2.1       3.1   0.67   0.03  0.5/0.3/0.3/0.4 | 0.2 | 1.0 | 0.6 | 82+1.3
+dataset  chess           gini      none        2.5       3.9   0.64   0.03  0.6/0.4/0.4/0.5 | 0.2 | 1.1 | 0.7 | 86+1.3
+dataset  chess           gain      10          1.9       2.9   0.66   0.02  0.5/0.2/0.3/0.3 | 0.1 | 0.9 | 0.6 | 83+1.3
+dataset  chess           gainratio 10          1.9       3.0   0.62   0.02  0.5/0.3/0.3/0.4 | 0.2 | 0.8 | 0.6 | 84+1.3
+dataset  chess           gini      10          2.5       3.7   0.69   0.03  0.6/0.4/0.3/0.5 | 0.3 | 1.0 | 0.6 | 83+1.4
+dataset  connect4        gain      none      291.6     237.0   1.23   0.97  6.0/0.4/0.9/7.7 | 2.1 | 214.1 | 5.6 | 98+15.7
+dataset  connect4        gainratio none      301.1     223.0   1.35   1.12  7.9/0.6/1.3/10.9 | 2.5 | 191.9 | 7.3 | 88+14.2
+dataset  connect4        gini      none      492.5     358.3   1.38   1.16  11.7/0.8/1.8/16.4 | 7.3 | 308.5 | 10.5 | 89+14.3
+dataset  connect4        gain      10        239.6     177.6   1.35   0.93  6.0/0.4/0.9/7.7 | 2.0 | 155.1 | 5.3 | 88+14.3
+dataset  connect4        gainratio 10        202.8     107.1   1.89   1.03  7.5/0.4/0.9/6.1 | 2.3 | 82.9 | 7.0 | 86+14.1
+dataset  connect4        gini      10        215.1      93.1   2.31   1.12  8.4/0.6/0.8/8.1 | 4.6 | 62.3 | 8.7 | 87+14.2
+dataset  adult           gain      none      118.1     123.8   0.95   0.59  1.6/1.6/0.7/7.2 | 21.3 | 79.5 | 3.6 | 89+6.1
+dataset  adult           gainratio none      172.5     179.0   0.96   0.68  3.3/4.3/1.5/15.4 | 49.3 | 90.8 | 7.0 | 90+6.1
+dataset  adult           gini      none      277.1     278.5   0.99   0.78  4.1/4.4/1.6/19.3 | 69.5 | 163.1 | 8.4 | 93+6.0
+dataset  adult           gain      10         94.3      99.7   0.95   0.53  1.6/1.4/0.7/6.9 | 21.3 | 55.9 | 3.6 | 86+6.0
+dataset  adult           gainratio 10         93.5      92.0   1.02   0.51  2.6/2.4/0.8/8.6 | 42.7 | 20.9 | 6.0 | 92+6.1
+dataset  adult           gini      10        108.8     103.5   1.05   0.54  2.6/2.1/0.8/8.5 | 42.0 | 33.0 | 6.3 | 94+6.1
+dataset  covertype_50k   gain      none      784.4     691.4   1.13   1.00  11.7/8.0/1.6/17.5 | 134.9 | 486.4 | 12.9 | 90+16.5
+dataset  covertype_50k   gainratio none     1028.6     859.5   1.20   1.09  20.1/11.1/2.9/33.7 | 200.6 | 555.2 | 16.7 | 90+16.7
+dataset  covertype_50k   gini      none      717.7     622.5   1.15   1.00  12.8/8.3/1.8/19.1 | 89.3 | 458.9 | 13.2 | 92+16.6
+dataset  covertype_50k   gain      10        413.7     307.6   1.34   1.00  9.4/5.9/0.9/9.5 | 111.9 | 140.0 | 11.7 | 89+16.7
+dataset  covertype_50k   gainratio 10        204.8     139.6   1.47   0.83  6.4/2.0/0.7/8.5 | 50.4 | 47.6 | 6.1 | 87+16.8
+dataset  covertype_50k   gini      10        294.1     215.5   1.36   0.91  7.8/3.9/0.9/9.2 | 51.2 | 114.6 | 9.4 | 89+17.9
+dataset  covertype_200k  gain      none     3556.2    2098.3   1.70   1.60  72.8/29.0/4.9/27.0 | 453.0 | 1381.4 | 69.4 | 89+57.7
+dataset  covertype_200k  gainratio none     4470.9    2477.9   1.80   1.74  109.9/37.0/10.0/48.4 | 584.5 | 1538.7 | 86.2 | 90+57.6
+dataset  covertype_200k  gini      none     3589.2    1984.5   1.81   1.71  86.7/36.6/6.8/36.4 | 359.7 | 1318.5 | 77.0 | 92+58.9
+dataset  covertype_200k  gain      10       1703.4     670.7   2.54   2.03  47.8/13.9/2.1/12.4 | 272.2 | 204.6 | 54.1 | 91+58.3
+dataset  covertype_200k  gainratio 10        725.5     311.5   2.33   1.49  26.5/4.6/2.0/10.1 | 98.1 | 84.3 | 23.2 | 92+58.9
+dataset  covertype_200k  gini      10       1271.5     469.1   2.71   1.98  40.6/11.0/2.0/11.5 | 142.8 | 149.3 | 47.5 | 92+58.9
+dataset  covertype       gain      none    11226.9    4846.9   2.32   2.21  295.7/56.3/11.1/45.4 | 1062.7 | 2887.9 | 304.6 | 91+219.0
+dataset  covertype       gainratio none    13753.6    5515.3   2.49   2.41  442.8/88.7/20.5/68.3 | 1278.7 | 3092.1 | 352.4 | 92+220.2
+dataset  covertype       gini      none    11895.2    4745.6   2.51   2.40  354.2/76.1/15.7/61.2 | 903.2 | 2815.0 | 344.7 | 90+221.5
+dataset  covertype       gain      10       4664.4    1278.0   3.65   2.85  153.6/13.6/4.0/15.4 | 420.9 | 260.3 | 236.4 | 90+222.7
+dataset  covertype       gainratio 10       2066.0     716.5   2.88   1.87  106.8/7.4/4.1/11.0 | 151.5 | 114.8 | 146.0 | 91+227.6
+dataset  covertype       gini      10       3745.0     987.3   3.79   2.73  142.4/13.1/4.1/13.2 | 238.3 | 180.1 | 220.5 | 91+230.2
+scaling  covertype_10k   gain      none      191.1     191.9   1.00   0.68  gpu_peak_mb=6.3
+scaling  covertype_10k   gainratio none      302.8     297.8   1.02   0.78  gpu_peak_mb=6.3
+scaling  covertype_10k   gini      none      172.3     177.7   0.97   0.63  gpu_peak_mb=6.3
+scaling  covertype_25k   gain      none      547.4     509.5   1.07   0.90  gpu_peak_mb=18.7
+scaling  covertype_25k   gainratio none      737.1     663.0   1.11   0.97  gpu_peak_mb=18.7
+scaling  covertype_25k   gini      none      496.8     461.0   1.08   0.89  gpu_peak_mb=18.7
+scaling  covertype_50k   gain      none     1148.2     943.9   1.22   1.10  gpu_peak_mb=41.2
+scaling  covertype_50k   gainratio none     1435.3    1135.0   1.26   1.17  gpu_peak_mb=41.2
+scaling  covertype_50k   gini      none     1088.3     866.4   1.26   1.12  gpu_peak_mb=41.2
+scaling  covertype_100k  gain      none     2468.8    1616.7   1.53   1.41  gpu_peak_mb=87.9
+scaling  covertype_100k  gainratio none     3069.8    1923.8   1.60   1.50  gpu_peak_mb=87.9
+scaling  covertype_100k  gini      none     2372.2    1497.5   1.58   1.46  gpu_peak_mb=87.9
+scaling  covertype_200k  gain      none     5259.2    2848.4   1.85   1.73  gpu_peak_mb=182.4
+scaling  covertype_200k  gainratio none     6478.8    3276.0   1.98   1.89  gpu_peak_mb=182.4
+scaling  covertype_200k  gini      none     5378.2    2689.7   2.00   1.88  gpu_peak_mb=182.4
+scaling  covertype_400k  gain      none    11039.7    4812.8   2.29   2.16  gpu_peak_mb=374.4
+scaling  covertype_400k  gainratio none    13635.4    5515.0   2.47   2.36  gpu_peak_mb=374.4
+scaling  covertype_400k  gini      none    11678.2    4729.6   2.47   2.33  gpu_peak_mb=374.4
+scaling  covertype_581k  gain      none    16658.4    6501.7   2.56   2.42  gpu_peak_mb=549.9
+scaling  covertype_581k  gainratio none    20206.9    7321.8   2.76   2.63  gpu_peak_mb=549.9
+scaling  covertype_581k  gini      none    18099.4    6367.3   2.84   2.68  gpu_peak_mb=549.9
+-> results/gpu_localhost.localdomain.csv
+sweep    covertype_200k  min_rows=32     cpu   3594.3  gpu   2935.0  x1.22  (d2h 222.459, score 1332.512, small 319.855)
+sweep    covertype_200k  min_rows=128    cpu   3594.3  gpu   2021.4  x1.78  (d2h 113.95, score 771.699, small 743.852)
+sweep    covertype_200k  min_rows=512    cpu   3594.3  gpu   2002.3  x1.80  (d2h 35.734, score 360.604, small 1327.285)
+sweep    covertype_200k  min_rows=2048   cpu   3594.3  gpu   2557.6  x1.41  (d2h 9.572, score 137.834, small 2221.531)
+sweep    covertype_200k  min_rows=8192   cpu   3594.3  gpu   3278.8  x1.10  (d2h 3.435, score 54.013, small 3085.352)
+sweep    covertype       min_rows=32     cpu  11924.7  gpu   5563.2  x2.14  (d2h 270.043, score 2834.861, small 644.501)
+sweep    covertype       min_rows=128    cpu  11924.7  gpu   4872.1  x2.45  (d2h 156.794, score 1776.932, small 1466.3)
+sweep    covertype       min_rows=512    cpu  11924.7  gpu   4672.4  x2.55  (d2h 75.711, score 899.664, small 2811.591)
+sweep    covertype       min_rows=2048   cpu  11924.7  gpu   6216.3  x1.92  (d2h 27.611, score 373.037, small 5156.868)
+sweep    covertype       min_rows=8192   cpu  11924.7  gpu   9434.8  x1.26  (d2h 7.71, score 137.669, small 8800.862)
+-> results/gpu_minrows_localhost.localdomain.csv

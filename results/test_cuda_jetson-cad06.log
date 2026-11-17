@@ -1,0 +1,29 @@
+bash tests/test_cuda.sh ./dtree_cuda ./dtree
+== GPU: GPU name="Orin" cc=8.7 mem_total_mb=7546 mem_free_mb=4367
+========= COMPUTE-SANITIZER
+========= Error: GPU debugging features are disabled. Please consult the list of supported CUDA devices for more details.
+========= 
+GPU name="Orin" cc=8.7 mem_total_mb=7546 mem_free_mb=4795
+SUMMARY metric=gini train_rows=32561 attributes=14 nodes=9113 leaves=4557 depth=46 train_acc=0.999969 test_acc=NA load_ms=104.906 train_ms=1658.030 predict_ms=4.969 predict_test_ms=NA peak_rss_kb=5051568 gpu_init_ms=247.898 transfer_ms=1673.927 cpu_rank_ms=8.816 hist_ms=179.399 hist_kernel_ms=13.270 hist_d2h_ms=97.030 idx_h2d_ms=3.871 hist_other_ms=65.229 cpu_score_ms=500.926 cpu_small_ms=4.660 cpu_other_ms=964.229 levels=47 batches=46 gpu_nodes=4557 cpu_subtrees=0 gpu_min_rows=1 gpu_mem_budget_mb=2397.3 gpu_peak_mb=2397.0 code_bytes=2
+========= ERROR SUMMARY: 1 error
+
+== test-cuda summary
+  PASS   textbook [default]: == /tmp/tmp.0M5scbY3wg: 39 passed, 0 failed
+  PASS   textbook [all-gpu]: == /tmp/tmp.os5CgGPbNc: 39 passed, 0 failed
+  PASS   textbook [all-gpu+min-memory]: == /tmp/tmp.3sPS3mQYEM: 39 passed, 0 failed
+  PASS   edge cases [default]: == edge cases: 9 passed, 0 failed
+  PASS   edge cases [all-gpu]: == edge cases: 9 passed, 0 failed
+  PASS   edge cases [all-gpu+min-memory]: == edge cases: 9 passed, 0 failed
+  PASS   edge cases [dtree --levelwise]: == edge cases: 9 passed, 0 failed
+  PASS   edge cases [dtree_debug --levelwise, ASan/UBSan]: == edge cases: 9 passed, 0 failed
+  PASS   ASan/UBSan dtree_debug --levelwise on examples + datasets: clean
+  PASS   differential [default]: differential: bin=./dtree_cuda seed=1 trials=500 comparisons=1500 rows=5-60 failures=0
+  PASS   differential [all-gpu]: differential: bin=./dtree_cuda --gpu-min-rows 1 seed=1 trials=500 comparisons=1500 rows=5-60 failures=0
+  PASS   differential [all-gpu+min-memory]: differential: bin=./dtree_cuda --gpu-min-rows 1 --gpu-mem-mb min seed=1 trials=500 comparisons=1500 rows=5-60 failures=0
+  PASS   identity [default]: 42/42 configurations byte-identical to ./dtree
+  PASS   identity [all-gpu]: 42/42 configurations byte-identical to ./dtree
+  PASS   identity [all-gpu+min-memory]: 42/42 configurations byte-identical to ./dtree
+  PASS   identity [dtree --levelwise --gpu-min-rows 1]: 42/42 configurations byte-identical to ./dtree
+  FAIL   compute-sanitizer memcheck: rc=9 ========= ERROR SUMMARY: 1 error
+test-cuda: FAILURES
+make: *** [Makefile:76: test-cuda] Error 1
