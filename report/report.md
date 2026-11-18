@@ -16,7 +16,7 @@ What was built:
 - **`dtree`.** A from-scratch C++17 implementation with no machine-learning libraries in the C++ code. It reads a CSV file, infers attribute types, grows a tree with any of the three measures, and prints the tree, the root-level scores of every attribute, and a machine-readable summary line with timings and memory use.
 - **A test suite.** It checks the implementation against textbook values, hand-computed examples, nine edge cases, an independently written Python reference on 500 random datasets (1,500 comparisons), and scikit-learn. <!-- source: tests/edge_cases/ (9 cases); report/evidence/differential_seed1.txt -->
 - **A benchmark pipeline.** It covers five UCI datasets (Mushroom, Chess KR-vs-KP, Connect-4, Adult, Covertype) plus two Covertype subsamples: 5-fold cross-validation, a depth sweep, a scaling study, and a comparison with naive Bayes, k-nearest neighbors and random forests from scikit-learn. <!-- source: results/dataset_stats.csv; results/bench_cv_summary.csv; results/compare_summary.csv -->
-- **`dtree_cuda`, for extra credit.** A GPU build that computes the split-finding histograms on the GPU and produces byte-identical trees and predictions.
+- **`dtree_cuda`, for extra credit.** A GPU build that computes the split-finding histograms on the GPU and produces byte-identical trees and predictions. It was tested and benchmarked on two machines: a desktop with an RTX 4070, and a Jetson Orin Nano. Training fully grown trees on full Covertype is 1.84–2.08× faster on the desktop and 2.32–2.51× faster on the Jetson. <!-- source: results/gpu_BLACK-OUT.csv; results/gpu_jetson-cad06.csv; results/test_cuda_jetson-cad06.log; report/evidence/test_cuda_summary.txt -->
 
 ## 2. Algorithm
 
@@ -612,6 +612,14 @@ Peak RSS in MB, including each process's own data loading; the Python processes 
 
 ## 7. GPU implementation (extra credit)
 
+`dtree_cuda` was tested and benchmarked on two machines: the desktop PC with an RTX 4070 (Sections 7.2–7.6) and a Jetson Orin Nano (Section 7.8).
+- **Correctness.** On both machines every functional check passes in every mode, and all 63 benchmark run pairs give identical results. compute-sanitizer could not run on either machine.
+- **Speed.** Fully grown, training on full Covertype is 1.84–2.08× faster than the CPU build on the PC and 2.32–2.51× faster on the Jetson.
+- **Why the Jetson gains more.** Its ARM CPU runs the CPU build 3.6–5.4× slower than the i7 (Gini, fully grown). The costs of copying data to and from the GPU grow much less, 1.1–1.9× on full Covertype, and creating the GPU context is faster on the Jetson.
+- **Small datasets.** On both machines the GPU build is slower on the small categorical datasets.
+
+<!-- source: report/evidence/test_cuda_summary.txt; results/test_cuda_jetson-cad06.log; results/gpu_BLACK-OUT.csv; results/gpu_jetson-cad06.csv -->
+
 ### 7.1 Design
 
 `dtree_cuda` grows the tree level by level.
@@ -643,9 +651,9 @@ A node's split depends only on its rows, its depth and the categorical attribute
 | differential, 3 modes | 1,500 comparisons, 0 failures (each mode) |
 | byte-identity vs `./dtree`, 3 modes + CPU level-wise | 42/42 configurations (each) |
 | ASan/UBSan, level-wise path | clean |
-| compute-sanitizer memcheck | skipped: cannot attach to the GPU under WSL2 |
+| compute-sanitizer memcheck | skipped: cannot attach to the GPU under WSL2 (could not run on the Jetson either; Section 7.8) |
 
-<!-- source: report/evidence/test_cuda_summary.txt; git log eff5b67 -->
+<!-- source: report/evidence/test_cuda_summary.txt; git log eff5b67; Jetson: results/test_cuda_jetson-cad06.log -->
 
 In the benchmark below, every one of the 63 CPU/GPU run pairs reported identical node counts, leaf counts, depth and accuracies. <!-- source: results/gpu_BLACK-OUT.csv (same_result column) -->
 
@@ -733,17 +741,139 @@ Training speedup is 0.94–0.99× at 10k rows and above 1× from 25k rows. End t
   - 592 MB more on the 581k-row shuffled copy in the scaling runs (978 MB against 386 MB).
 
   The extra memory grows with the data, so it is not only the fixed overhead. <!-- source: results/gpu_BLACK-OUT.csv (gpu_peak_rss_kb, cpu_peak_rss_kb; MB = kB/1024) -->
-- **compute-sanitizer** could not run under WSL2, so device memory errors were checked only indirectly, through the identity and differential tests. <!-- source: report/evidence/test_cuda_summary.txt -->
+- **compute-sanitizer could not run on either machine.** Under WSL2 it cannot attach to the GPU. On the Jetson it reported "GPU debugging features are disabled". Device memory errors were therefore checked only indirectly, through the identity and differential tests. <!-- source: report/evidence/test_cuda_summary.txt; results/test_cuda_jetson-cad06.log -->
 - **Scoring stays on the CPU.** This was a deliberate choice to guarantee byte-identical results.
 
 ### 7.8 Jetson Orin Nano results
 
-**TODO: Jetson Orin Nano results.** Run the steps in `JETSON.md` on the board, push `results/gpu_<host>.csv`, `results/gpu_minrows_<host>.csv` and `results/machine_<host>.txt` on a branch, and run `make plots` to add the per-machine figures and the cross-machine chart (`results/figures/gpu_machines.png`). Then fill in:
-- test-cuda results on the Jetson;
-- the CPU vs GPU table and time breakdown;
-- the best `--gpu-min-rows` there;
-- whether full Covertype fit in the 8 GB of shared memory;
-- the power mode used.
+**Machine.** The second machine is a Jetson Orin Nano (board CAD06). It has an Arm Cortex-A78AE CPU with 6 logical CPUs and 7.4 GiB of RAM, which the CPU and the GPU share. Its Orin GPU has compute capability 8.7 and reports 7,546 MB in total and 4,127 MB free when the benchmark starts. Software: Ubuntu 24.04.4 with L4T R39.2.1, CUDA 13.2, driver 595.78, and g++ 13.3.0 for the host code of both builds. The power mode was 25W (`nvpmodel` mode 1). The benchmarked commit is 586e348. As on the PC, runs are serial and single-threaded and every timing is the median of 3 runs. <!-- source: results/machine_jetson-cad06.txt; results/bench_gpu_jetson-cad06.log (header); board name: results file names (jetson-cad06); board model: JETSON.md; run count: scripts/bench_gpu.py (--runs, default 3) -->
+
+**Correctness.** `make test-cuda` ran the same checks as in Section 7.2. All 16 functional checks passed in every mode. The compute-sanitizer step could not run:
+
+| check | result on the Jetson |
+|---|---|
+| textbook, 3 modes | 39 passed, 0 failed (each mode) |
+| edge cases, 3 GPU modes + 2 CPU level-wise | 9 passed, 0 failed (each) |
+| differential, 3 modes | 1,500 comparisons, 0 failures (each mode) |
+| byte-identity vs `./dtree`, 3 modes + CPU level-wise | 42/42 configurations (each) |
+| ASan/UBSan, level-wise path | clean |
+| compute-sanitizer memcheck | could not run: "Error: GPU debugging features are disabled" (logged as FAIL, see below) |
+
+<!-- source: results/test_cuda_jetson-cad06.log -->
+
+compute-sanitizer printed "Error: GPU debugging features are disabled" and then ran the program without checking it. The only error in its summary is that message. The log records this as FAIL, so the run ended with `test-cuda: FAILURES`, because the test script at that commit recognized only the WSL2 version of the "cannot attach" message. `tests/test_cuda.sh` now reports this message as SKIP as well. The suite has not been rerun on the Jetson since that change. compute-sanitizer therefore could not run on either machine. <!-- source: results/test_cuda_jetson-cad06.log; tests/test_cuda.sh (section 5) -->
+
+In the benchmark, all 63 CPU/GPU run pairs reported identical node counts, leaf counts, depth and accuracies, as on the PC. <!-- source: results/gpu_jetson-cad06.csv (same_result column) -->
+
+**CPU vs GPU.**
+
+| dataset | CPU train ms | GPU train ms | speedup | end-to-end speedup | GPU init + upload ms | GPU memory MB |
+|---|---|---|---|---|---|---|
+| mushroom | 3.8 | 5.8 | 0.66 | 0.042 | 86.4 + 2.3 | 0.5 |
+| chess | 2.5 | 3.9 | 0.64 | 0.029 | 86.2 + 1.3 | 0.3 |
+| connect4 | 492.5 | 358.3 | 1.37 | 1.16 | 89.5 + 14.3 | 8.6 |
+| adult | 277.1 | 278.5 | 0.995 | 0.78 | 92.6 + 6.0 | 11.9 |
+| covertype_50k | 717.7 | 622.5 | 1.15 | 1.00 | 91.5 + 16.6 | 27.7 |
+| covertype_200k | 3,589.2 | 1,984.5 | 1.81 | 1.71 | 91.7 + 58.9 | 125.7 |
+| covertype | 11,895.2 | 4,745.6 | **2.51** | 2.40 | 89.6 + 221.5 | 380.9 |
+
+Gini, fully grown, 70/30 split, median of 3 runs. End-to-end is defined as in Section 7.3. <!-- source: results/gpu_jetson-cad06.csv -->
+
+On full Covertype, fully grown, the training speedup is 2.32× for gain and 2.49× for gain ratio. At depth 10 it is 3.65× for gain, 2.88× for gain ratio and 3.79× for Gini. <!-- source: results/gpu_jetson-cad06.csv -->
+
+![GPU speedup on the Jetson](../results/figures/gpu_speedup_jetson-cad06.png)
+<!-- source: results/figures/gpu_speedup_jetson-cad06.png, from results/gpu_jetson-cad06.csv -->
+
+**Where the time goes.**
+
+| component (ms) | connect4 | adult | covertype_200k | covertype |
+|---|---|---|---|---|
+| CPU: value ranks | 0.0 | 8.0 | 63.4 | 174.2 |
+| GPU: histogram kernels | 11.7 | 4.1 | 86.7 | 354.2 |
+| copy: histograms to host | 0.8 | 4.4 | 36.6 | 76.1 |
+| copy: row index to GPU | 1.8 | 1.6 | 6.8 | 15.7 |
+| GPU: memset, launch, sync | 16.4 | 19.3 | 36.4 | 61.2 |
+| CPU: scoring from histograms | 7.3 | 69.5 | 359.7 | 903.2 |
+| CPU: small-node subtrees | 308.5 | 163.1 | 1,318.5 | 2,815.0 |
+| CPU: partition and bookkeeping | 10.5 | 8.4 | 77.0 | 344.7 |
+| GPU train_ms | 358.3 | 278.5 | 1,984.5 | 4,745.6 |
+
+Gini, fully grown, median of 3 runs per component. <!-- source: results/gpu_jetson-cad06.csv -->
+
+![GPU time breakdown on the Jetson](../results/figures/gpu_breakdown_jetson-cad06.png)
+<!-- source: results/figures/gpu_breakdown_jetson-cad06.png, from results/gpu_jetson-cad06.csv -->
+
+As on the PC, most of the GPU build's time is CPU work. On full Covertype, small-node subtrees take 2,815 ms and scoring takes 903 ms of 4,746 ms. The histogram kernels take 354 ms (7.5%). GPU context creation takes 82–98 ms, the range of the per-configuration medians. That is longer than the whole CPU training run (Gini, fully grown) only on Mushroom and Chess. <!-- source: results/gpu_jetson-cad06.csv (gpu_init_ms, cpu_train_ms) -->
+
+**Memory.** Full Covertype fits easily. Its GPU allocations peak at 380.9 MB, and at 549.9 MB on the 581k-row scaling run. The default budget is 1,923–2,034 MB (half the free memory). The GPU build's process peaks at 1,182 MB of host RSS on full Covertype, against 349 MB for `./dtree`. On the 581k-row scaling run it peaks at 1,538 MB, against 386 MB. Both are well within the board's 7.4 GiB. <!-- source: results/gpu_jetson-cad06.csv (gpu_peak_mb, gpu_mem_budget_mb, gpu_peak_rss_kb, cpu_peak_rss_kb; MB = kB/1024); results/machine_jetson-cad06.txt -->
+
+**Scaling.**
+
+| training rows | 10k | 25k | 50k | 100k | 200k | 400k | 581k |
+|---|---|---|---|---|---|---|---|
+| Gini training speedup | 0.97 | 1.08 | 1.26 | 1.58 | 2.00 | 2.47 | 2.84 |
+| Gini end-to-end speedup | 0.63 | 0.89 | 1.12 | 1.46 | 1.88 | 2.33 | 2.68 |
+| gain ratio training speedup | 1.02 | 1.11 | 1.26 | 1.60 | 1.98 | 2.47 | 2.76 |
+| gain training speedup | 1.00 | 1.07 | 1.22 | 1.53 | 1.85 | 2.29 | 2.56 |
+| GPU memory MB | 6.3 | 18.7 | 41.2 | 87.9 | 182.4 | 374.4 | 549.9 |
+
+Shuffled Covertype subsamples, trained on all rows. <!-- source: results/gpu_jetson-cad06.csv (section=scaling) -->
+
+![GPU speedup vs rows on the Jetson](../results/figures/gpu_scaling_jetson-cad06.png)
+<!-- source: results/figures/gpu_scaling_jetson-cad06.png, from results/gpu_jetson-cad06.csv -->
+
+At 10k rows the training speedup is 0.97–1.02×. End to end, the GPU build breaks even between 25k rows (0.89–0.98×) and 50k rows (1.10–1.17×), compared with between 100k and 200k rows on the PC, where only gain ratio breaks even at 100k (1.01×). <!-- source: results/gpu_jetson-cad06.csv (section=scaling); results/gpu_BLACK-OUT.csv (section=scaling) -->
+
+**Choosing the hybrid cutoff.**
+
+| `--gpu-min-rows` | 32 | 128 | 512 | 2048 | 8192 | CPU only |
+|---|---|---|---|---|---|---|
+| covertype train ms | 5,563.2 | 4,872.1 | **4,672.4** | 6,216.3 | 9,434.8 | 11,924.7 |
+| covertype_200k train ms | 2,935.0 | 2,021.4 | **2,002.3** | 2,557.6 | 3,278.8 | 3,594.3 |
+| covertype: histograms to host ms | 270.0 | 156.8 | 75.7 | 27.6 | 7.7 | |
+| covertype: CPU scoring ms | 2,834.9 | 1,776.9 | 899.7 | 373.0 | 137.7 | |
+| covertype: CPU small nodes ms | 644.5 | 1,466.3 | 2,811.6 | 5,156.9 | 8,800.9 | |
+
+Gini, fully grown, median of 3 runs. <!-- source: results/gpu_minrows_jetson-cad06.csv; run count: scripts/bench_gpu.py -->
+
+512 is best on both datasets here too, so the default needs no change for the Jetson. On covertype_200k it beats 128 by only 19 ms (under 1%). Raising the cutoff costs more here than on the PC. At 8192, full Covertype is 2.02× slower than at 512 on the Jetson, against 1.44× on the PC, which is consistent with the extra small-node work running on the slower CPU: its time grows by 5,989 ms on the Jetson from 512 to 8192, against 839 ms on the PC. <!-- source: results/gpu_minrows_jetson-cad06.csv; results/gpu_minrows_BLACK-OUT.csv -->
+
+**Comparison with the RTX 4070.**
+
+| dataset | CPU build, Jetson ÷ PC time | GPU build, Jetson ÷ PC time | training speedup, PC → Jetson | end-to-end speedup, PC → Jetson |
+|---|---|---|---|---|
+| mushroom | 3.71 | 2.14 | 0.38 → 0.66 | 0.008 → 0.042 |
+| chess | 3.57 | 1.47 | 0.26 → 0.64 | 0.006 → 0.029 |
+| connect4 | 5.43 | 5.50 | 1.39 → 1.37 | 0.52 → 1.16 |
+| adult | 4.40 | 4.22 | 0.95 → 0.995 | 0.35 → 0.78 |
+| covertype_50k | 4.97 | 4.56 | 1.06 → 1.15 | 0.52 → 1.00 |
+| covertype_200k | 5.28 | 4.24 | 1.45 → 1.81 | 1.08 → 1.71 |
+| covertype | 5.21 | 4.13 | 1.99 → 2.51 | 1.65 → 2.40 |
+
+Gini, fully grown, train_ms ratios of the medians. <!-- source: results/gpu_jetson-cad06.csv; results/gpu_BLACK-OUT.csv -->
+
+![CPU vs GPU across machines](../results/figures/gpu_machines.png)
+<!-- source: results/figures/gpu_machines.png, from results/gpu_BLACK-OUT.csv and results/gpu_jetson-cad06.csv -->
+
+The GPU build gains more on the Jetson. On full Covertype the training speedup is 2.32–2.51× against 1.84–2.08× on the PC. On the 581k-row shuffled copy it is 2.56–2.84× against 2.10–2.27×. <!-- source: results/gpu_jetson-cad06.csv; results/gpu_BLACK-OUT.csv -->
+
+The data are consistent with a simple explanation: the two machines' CPUs differ much more than their transfer costs do. With Gini, fully grown, the Jetson's Cortex-A78AE runs the CPU build 3.6–5.4× slower than the i7-14700K, and 5.21× slower on full Covertype. On full Covertype, the GPU build's own CPU parts slow down by a similar factor: scoring by 4.56× and small-node subtrees by 4.08×. The costs that come with using the GPU grow much less, and context creation even gets faster:
+- copying histograms to the host: 66.6 → 76.1 ms (1.14×);
+- uploading the row index each level: 9.2 → 15.7 ms (1.71×);
+- uploading the training data: 117.8 → 221.5 ms (1.88×);
+- context creation: 143.2 → 89.6 ms, faster on the Jetson.
+
+The Orin's histogram kernels are 26× slower than the RTX 4070's (13.5 → 354.2 ms), but they are still only 7.5% of the GPU build's training time. Overall the GPU build slows down by 4.13× and the CPU build by 5.21×. The ratio of the two, 1.26, is how much larger the speedup is on the Jetson. <!-- source: results/gpu_jetson-cad06.csv; results/gpu_BLACK-OUT.csv (Gini, fully grown, full covertype rows); CPU names: results/machine_jetson-cad06.txt, results/machine_BLACK-OUT.txt -->
+
+The difference is largest end to end. GPU initialization and upload grow far less than CPU time: 261 → 311 ms on full Covertype, against 5.21× for CPU training. Connect-4 has the same training speedup on both machines (1.39× and 1.37×), since 86% of its GPU-build time is CPU small-node subtrees. Its end-to-end speedup, however, rises from 0.52× to 1.16× because the roughly 100 ms of initialization and upload is now set against 493 ms of CPU training instead of 91 ms. Overall, end-to-end speedup exceeds 1 in 17 of the 42 dataset configurations on the Jetson, against 8 on the PC. The nine new ones are:
+- Connect-4 with gain ratio and Gini, fully grown (1.12×, 1.16×) and at depth 10 (1.03×, 1.12×);
+- covertype_50k with gain ratio, fully grown (1.09×);
+- covertype_200k at depth 10 (1.49–2.03×);
+- full Covertype with gain ratio at depth 10 (1.87×, against 0.996× on the PC).
+
+In the scaling series, end-to-end speedup is above 1 from 50k rows for all three measures (1.10–1.17×). On the PC, the same 50k runs give 0.64–0.77×. <!-- source: results/gpu_jetson-cad06.csv; results/gpu_BLACK-OUT.csv (e2e_speedup, hist components) -->
+
+The small categorical datasets remain slower on the GPU on both machines, in training time as well as end to end. <!-- source: results/gpu_jetson-cad06.csv; results/gpu_BLACK-OUT.csv -->
 
 ## 8. Conclusion
 
@@ -758,20 +888,20 @@ On the benchmarks, gain ratio was the most accurate measure on Connect-4 and Cov
 
 A single tree trained faster than the random forest and scikit-learn's tree on every dataset, and used less memory than every scikit-learn model. k-NN fits faster on some datasets but predicts far more slowly; naive Bayes fits faster than the gain-ratio tree on the two Covertype subsamples, though not faster than the gain and Gini trees. The random forest remained the most accurate on Connect-4 and Covertype, at many times the cost. <!-- source: results/compare_summary.csv -->
 
-For fully grown trees, the performance pass made Covertype training 3.7–5.2× faster and cut its peak memory 5.1×, without changing any output. The GPU build roughly doubles training speed on the largest dataset with byte-identical results. It does not help on small datasets, where context creation and moving histograms between host and GPU dominate. <!-- source: results/perf_before_after.csv; results/gpu_BLACK-OUT.csv -->
+For fully grown trees, the performance pass made Covertype training 3.7–5.2× faster and cut its peak memory 5.1×, without changing any output. The GPU build produces byte-identical results and passed every functional correctness check on both machines it was tested on (compute-sanitizer could not run on either). On the largest dataset it trains 1.84–2.08× faster than the CPU build on an RTX 4070 desktop and 2.32–2.51× faster on a Jetson Orin Nano. The Jetson gains more because its ARM CPU is 3.6–5.4× slower than the desktop's i7 (Gini, fully grown), while transfer costs grow only 1.1–1.9× and context creation is faster. On the Jetson the end-to-end speedup also exceeds 1 on Connect-4 with gain ratio and Gini, which it never does on the desktop. The GPU build does not help on the small categorical datasets on either machine. There, GPU context creation dominates end-to-end time, and fixed per-level GPU overheads outweigh the little histogram work there is. <!-- source: results/perf_before_after.csv; results/gpu_BLACK-OUT.csv; results/gpu_jetson-cad06.csv; results/test_cuda_jetson-cad06.log -->
 
 ## Appendix A. Machines
 
-| | CPU experiments | GPU experiments |
-|---|---|---|
-| CPU | Intel Core i7-14700K, 28 logical CPUs | same |
-| RAM | 15 GiB | 15.6 GiB |
-| OS | Ubuntu 26.04 LTS on WSL2 (kernel 6.18.58.1) | same |
-| Compiler | g++ 15.2.0, `-std=c++17 -O2` | g++ 15.2.0 for host code; nvcc 12.4 with g++ 13.4.0 for `.cu` files |
-| GPU | | NVIDIA GeForce RTX 4070, compute capability 8.9, 12,282 MB, driver 610.88 |
-| Python | 3.14.4, numpy 2.5.4, pandas 3.1.1, scikit-learn 1.9.1 | |
+| | CPU experiments | GPU experiments (PC) | GPU experiments (Jetson) |
+|---|---|---|---|
+| CPU | Intel Core i7-14700K, 28 logical CPUs | same | Arm Cortex-A78AE, 6 logical CPUs |
+| RAM | 15 GiB | 15.6 GiB | 7.4 GiB, shared with the GPU |
+| OS | Ubuntu 26.04 LTS on WSL2 (kernel 6.18.58.1) | same | Ubuntu 24.04.4 LTS, L4T R39.2.1 (kernel 6.8.12-1021-tegra), power mode 25W |
+| Compiler | g++ 15.2.0, `-std=c++17 -O2` | g++ 15.2.0 for host code; nvcc 12.4 with g++ 13.4.0 for `.cu` files | g++ 13.3.0 for host code; nvcc 13.2 with g++ 13.3.0 for `.cu` files |
+| GPU | | NVIDIA GeForce RTX 4070, compute capability 8.9, 12,282 MB, driver 610.88 | Orin, compute capability 8.7, 7,546 MB (shared), driver 595.78 |
+| Python | 3.14.4, numpy 2.5.4, pandas 3.1.1, scikit-learn 1.9.1 | | |
 
-<!-- source: results/machine.txt; results/machine_BLACK-OUT.txt -->
+<!-- source: results/machine.txt; results/machine_BLACK-OUT.txt; results/machine_jetson-cad06.txt -->
 
 ## Appendix B. Building and reproducing
 

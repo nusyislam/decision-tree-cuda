@@ -94,8 +94,9 @@ if command -v compute-sanitizer >/dev/null 2>&1; then
     out=$(compute-sanitizer --tool memcheck --error-exitcode 9 "$CUDA" --train "$f" --metric gini --gpu-min-rows 1 2>&1)
     rc=$?
     summary=$(echo "$out" | grep -E 'ERROR SUMMARY' | tail -1)
-    if echo "$out" | grep -qE 'Device not supported|Failed to initialize WDDM|debugger interface'; then
-        # e.g. WSL2: the sanitizer cannot attach to the GPU at all (not a memory error)
+    if echo "$out" | grep -qE 'Device not supported|Failed to initialize WDDM|debugger interface|GPU debugging features are disabled'; then
+        # e.g. WSL2, or Jetson ("GPU debugging features are disabled"): the sanitizer cannot
+        # attach to the GPU at all (not a memory error)
         record SKIP "compute-sanitizer cannot run on this system: $(echo "$out" | grep -m1 -oE 'Error: [^.]*' )"
     elif [ $rc -eq 0 ]; then
         record PASS "compute-sanitizer memcheck ($(basename "$f"), all-gpu): $summary"
