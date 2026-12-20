@@ -30,7 +30,7 @@ Decision tree induction written from scratch in C++17 (no ML libraries), with a 
 Requires a C++17 compiler and make. Python 3 is used for the test harness and benchmarks (`make test` creates a venv from `requirements.txt`).
 
 ```bash
-git clone https://github.com/nusyislam/dtree.git
+git clone https://github.com/nusyislam/decision-tree-cuda.git
 cd dtree
 make            # builds ./dtree (-O2) and ./dtree_debug (-g, ASan + UBSan)
 make test       # every test suite, against both binaries
